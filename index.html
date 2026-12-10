@@ -49,7 +49,7 @@ button.on{background:var(--bar);border-color:var(--bar);color:#fff}
   <label class="go" style="display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:10px;background:var(--bar);color:#fff;cursor:pointer">+ Load plan sheet<input id="file" type="file" accept="application/pdf,image/*" multiple hidden></label>
   <button id="ren">Rename sheet</button><button id="delS">Remove sheet</button><button id="newWalk">New walk (clear pins)</button>
 </div>
-<p id="msg">Load a plan sheet (PDF or picture) from your phone. Then, each time you take a photo, press the orange "I took a photo" button and tap where you are. Drag to move, pinch to zoom.</p>
+<p id="msg">Load a plan sheet (PDF or picture) from your phone. Then tap the plan where you are standing to log a photo spot. Drag to move, pinch to zoom.</p>
 
 <style>
 #vp{position:relative;margin:10px 12px;height:clamp(300px,calc((100vw - 24px)*0.85),62vh);background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden;touch-action:none}
@@ -78,7 +78,8 @@ button.on{background:var(--bar);border-color:var(--bar);color:#fff}
 </div>
 
 <div class="row">
-    <button id="calBtn">Line up satellite location</button>
+    <button id="gpsPin" class="on" hidden>Log photo at blue dot</button>
+  <button id="calBtn">Line up satellite location</button>
   <button id="savePlan">Save marked-up plan</button>
   <button id="saveCsv">Save pin list</button>
   <button id="copyBtn">Copy pin list</button>
@@ -102,17 +103,6 @@ td.num{font-weight:800;color:var(--pin);white-space:nowrap}
 td.t{white-space:nowrap;font-variant-numeric:tabular-nums}
 td button{min-height:36px;padding:0 10px;font-size:13px}
 </style>
-<style>
-#bar{position:fixed;left:0;right:0;bottom:0;z-index:5;background:var(--card);border-top:1px solid var(--line);padding:10px 12px calc(10px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:8px}
-#photoBtn{min-height:64px;font-size:21px;font-weight:800;width:100%}
-#pend{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:16px;font-weight:600}
-#pend button{min-height:44px}
-body{padding-bottom:110px}
-</style>
-<div id="bar">
-  <div id="pend" hidden><span id="pendT" style="flex:1 1 180px"></span><button id="useDot" class="on" hidden>Use blue dot</button><button id="pendX">Cancel</button></div>
-  <button id="photoBtn" class="go">I took a photo</button>
-</div>
 <h2 style="font-size:17px;margin:6px 12px 8px">Photo spots <span class="small" id="cnt"></span></h2>
 <table><thead><tr><th>Spot</th><th>Time</th><th>Note</th><th></th></tr></thead><tbody id="list"></tbody></table>
 <p class="small" style="margin:0 12px 30px">Times come from this phone's clock. Match them to your camera's time stamps and the Otter counter. Plans and pins are kept on this phone only: save the plan and pin list at the end of each walk.</p>
@@ -183,7 +173,7 @@ $("zfit").onclick=fit;
 
 function tap(x,y){const sh=sheet();if(!sh)return;if(x<0||y<0||x>sh.w||y>sh.h)return;
   if(calOpen){calTmp={x,y};calStatus();draw();return}
-  if(pend){addPin(x,y,"tap",null,pend.t);setPend(null)}}
+  addPin(x,y,"tap",null)}
 function addPin(x,y,src,acc,tt){const t=tt||Date.now(),n=S.pins.reduce((m,p)=>Math.max(m,p.n),0)+1;
   S.pins.push({n,x:Math.round(x),y:Math.round(y),sheet:S.sheet,t,el:S.start?t-S.start:null,dir:null,note:"",src,acc});save();render();showLast()}
 function lastPin(){return S.pins[S.pins.length-1]}
@@ -196,7 +186,7 @@ $("undo").onclick=()=>{S.pins.pop();save();render();showLast()};
 $("list").addEventListener("click",e=>{const b=e.target.closest("button[data-del]");if(!b)return;S.pins=S.pins.filter(p=>p.n!==+b.dataset.del);save();render();showLast()});
 
 function render(){const L=S.pins.slice().reverse();$("cnt").textContent=S.pins.length?"("+S.pins.length+")":"";
-  $("list").innerHTML=L.length?L.map(p=>`<tr><td class="num">${p.n}</td><td class="t">${clock(p.t)}<br><span class="small">${dur(p.el)} since start${SHEETS.length>1?"<br>"+esc((SHEETS.find(s=>s.id===p.sheet)||{}).label||p.sheet):""}</span></td><td>${esc(p.note||"")}</td><td><button data-del="${p.n}">Delete</button></td></tr>`).join(""):`<tr><td colspan="4" class="small">No photo spots yet. Press "I took a photo", then tap where you are.</td></tr>`;draw()}
+  $("list").innerHTML=L.length?L.map(p=>`<tr><td class="num">${p.n}</td><td class="t">${clock(p.t)}<br><span class="small">${dur(p.el)} since start${SHEETS.length>1?"<br>"+esc((SHEETS.find(s=>s.id===p.sheet)||{}).label||p.sheet):""}</span></td><td>${esc(p.note||"")}</td><td><button data-del="${p.n}">Delete</button></td></tr>`).join(""):`<tr><td colspan="4" class="small">No photo spots yet. Tap the plan where you are standing each time you take a photo.</td></tr>`;draw()}
 
 function tick(){const t=Date.now();$("now").textContent=clock(t);$("el").textContent=S.start?"Since start "+dur(t-S.start)+" (started "+clock(S.start)+")":"Walk not started"}
 setInterval(tick,500);tick();
@@ -207,23 +197,18 @@ const setStartLabel=()=>{$("startBtn").textContent=S.start?"Restart walk clock":
 let geoOK=false;
 function startGeo(){if(!("geolocation" in navigator)){geoBlocked();return}
   try{navigator.geolocation.watchPosition(p=>{geoOK=true;gps={lat:p.coords.latitude,lon:p.coords.longitude,acc:p.coords.accuracy};
-    const c=S.cal[S.sheet];calStatus();draw()},err=>{if(!geoOK)geoBlocked(err.code===1)},{enableHighAccuracy:true,maximumAge:2000,timeout:20000})}catch(e){geoBlocked()}}
+    const c=S.cal[S.sheet];$("gpsPin").hidden=!(c&&c.a&&c.b);calStatus();draw()},err=>{if(!geoOK)geoBlocked(err.code===1)},{enableHighAccuracy:true,maximumAge:2000,timeout:20000})}catch(e){geoBlocked()}}
 function geoBlocked(denied){msg(denied?"Location was not allowed. Tap pins still work. To use the blue dot, allow location for this page in Safari settings.":"Satellite location is not available here. Tap pins still work.",true)}
 function calStatus(){const c=S.cal[S.sheet]||{};const n=c.b?"both points set":c.a?"point A set - now point B":"no points yet";
   $("calS").textContent="Status: "+n+". "+(gps?"Phone says accurate to about "+Math.round(gps.acc*3.28)+" feet.":"Waiting for satellite location...")+(calTmp?" Spot tapped - press I'm standing here.":"")+(c.warn?" "+c.warn:"")}
 $("calBtn").onclick=()=>{calOpen=true;$("cal").hidden=false;calStatus();draw();msg("Lining up: tap your spot on the plan, then press I'm standing here.")};
 $("calClose").onclick=()=>{calOpen=false;calTmp=null;$("cal").hidden=true;draw();msg("Tap the plan where you are standing to log a photo spot.")};
-$("calReset").onclick=()=>{delete S.cal[S.sheet];calTmp=null;save();calStatus();draw()};
+$("calReset").onclick=()=>{delete S.cal[S.sheet];calTmp=null;save();$("gpsPin").hidden=true;calStatus();draw()};
 $("hereBtn").onclick=()=>{if(!calTmp){msg("Tap your spot on the plan first.",true);return}if(!gps){msg("No satellite location yet. Wait a moment, or this view blocks location.",true);return}
   const c=S.cal[S.sheet]||{};const pt={x:calTmp.x,y:calTmp.y,lat:gps.lat,lon:gps.lon,acc:gps.acc};if(!c.a)c.a=pt;else c.b=pt;calTmp=null;
   if(c.a&&c.b){const d=Math.hypot(c.b.x-c.a.x,c.b.y-c.a.y);c.warn=d<200?"Points are close together on the plan: pick two spots farther apart for a better line-up.":"";}
-  S.cal[S.sheet]=c;save();calStatus();draw()};
-let pend=null;
-function setPend(p){pend=p;$("pend").hidden=!p;$("photoBtn").hidden=!!p;
-  if(p){$("pendT").textContent="Photo at "+clock(p.t)+" - now tap where you are on the plan";const q=gps&&geoToPlan(gps);$("useDot").hidden=!q;vp.style.outline="4px solid #e8590c"}else vp.style.outline=""}
-$("photoBtn").onclick=()=>{if(!sheet||!sheet()){msg("Load a plan sheet first.",true);return}if(calOpen)$("calClose").onclick();setPend({t:Date.now()})};
-$("pendX").onclick=()=>setPend(null);
-$("useDot").onclick=()=>{const q=gps&&geoToPlan(gps);if(!q||!pend)return;addPin(q.x,q.y,"gps",gps.acc,pend.t);setPend(null)};
+  S.cal[S.sheet]=c;save();$("gpsPin").hidden=!(c.a&&c.b);calStatus();draw()};
+$("gpsPin").onclick=()=>{const q=gps&&geoToPlan(gps);if(!q){msg("No blue dot yet.",true);return}addPin(q.x,q.y,"gps",gps.acc)};
 
 function csv(){const rows=[["Number","Date","Clock time","Since walk start","Sheet","Note","Plan x","Plan y","Placed by"]];
   S.pins.forEach(p=>rows.push([p.n,new Date(p.t).toLocaleDateString(),clock(p.t),dur(p.el),p.sheet,p.note||"",p.x,p.y,p.src==="gps"?"blue dot":"tap"]));
