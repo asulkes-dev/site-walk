@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Site walk photo pins</title>
+<meta name="description" content="A phone tool for construction site walks that pins photo locations onto a floor plan sheet. The person taps where they stand to log a numbered, time-stamped pin, and can line the plan up with satellite location to show a moving dot. Pins export as a list and a marked-up plan image. Similar to plan pinning in field apps.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: plain field tool, big targets, gloves-friendly
+   IDEA: a marked-up print set on the tailgate
+   PICTURE: the plan sheet itself, full width, with orange numbered pins
+   COLOUR and TYPE: white sheet, deep navy bar, safety orange pins, Archivo
+   LAYOUT: bar, floor buttons, plan, action row, pin list */
+:root{color-scheme:light dark;--bg:light-dark(#eef1f4,#0e161d);--card:light-dark(#fff,#16222c);--ink:light-dark(#11202c,#e6edf3);--mut:light-dark(#566573,#9aa9b6);--line:light-dark(#d3dae1,#2a3a47);--bar:#12324a;--pin:#e8590c;--gps:#1c7ed6}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Archivo,system-ui,sans-serif;overflow-x:clip;-webkit-user-select:none;user-select:none}
+button{font:inherit;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 14px;cursor:pointer}
+button:focus-visible{outline:3px solid var(--gps);outline-offset:2px}
+button.go{background:var(--pin);border-color:var(--pin);color:#fff;font-weight:600}
+button.on{background:var(--bar);border-color:var(--bar);color:#fff}
+.small{font-size:13px;color:var(--mut)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.top{background:var(--bar);color:#fff;padding:10px 14px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;justify-content:space-between}
+.top h1{font-size:17px;margin:0;font-weight:800;line-height:1.15}
+.top .sub{font-size:13px;color:#b8c9d8}
+.clk{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+.clk b{font-size:20px;display:block}
+</style>
+<header class="top">
+  <div><h1>Site walk photo pins</h1><input id="job" class="sub" placeholder="Job name" maxlength="80" style="background:transparent;border:0;border-bottom:1px solid #4f6d85;color:#fff;font:15px Archivo,sans-serif;padding:2px 0;width:min(70vw,320px);-webkit-user-select:text;user-select:text"></div>
+  <div class="clk"><b id="now">--:--:--</b><span class="sub" id="el">Walk not started</span></div>
+</header>
+
+<style>
+.row{display:flex;flex-wrap:wrap;gap:8px;padding:10px 12px}
+#msg{margin:0 12px;padding:10px 12px;border-radius:10px;background:var(--card);border:1px solid var(--line);font-size:15px}
+#msg.warn{border-color:#f59f00;background:light-dark(#fff8e6,#2b2414)}
+</style>
+<div class="row">
+  <button id="startBtn" class="go">Start walk (start Otter now)</button>
+  <span id="floors" style="display:flex;gap:8px;flex-wrap:wrap"></span>
+  <label class="go" style="display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:10px;background:var(--bar);color:#fff;cursor:pointer">+ Load plan sheet<input id="file" type="file" accept="application/pdf,image/*" multiple hidden></label>
+  <button id="ren">Rename sheet</button><button id="delS">Remove sheet</button><button id="newWalk">New walk (clear pins)</button>
+</div>
+<p id="msg">Load a plan sheet (PDF or picture) from your phone. Then tap the plan where you are standing to log a photo spot. Drag to move, pinch to zoom.</p>
+
+<style>
+#vp{position:relative;margin:10px 12px;height:clamp(300px,calc((100vw - 24px)*0.85),62vh);background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden;touch-action:none}
+#stage{position:absolute;left:0;top:0;transform-origin:0 0}
+#stage img{display:block;pointer-events:none}
+#ov{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
+.zoom{position:absolute;right:8px;top:8px;display:flex;flex-direction:column;gap:6px}
+.zoom button{width:44px;padding:0;font-size:22px;background:#fff;color:#12324a;border-color:#b6c2cc}
+</style>
+<div id="vp">
+  <div id="empty" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:20px;color:#566573">No plan loaded yet.<br>Tap "+ Load plan sheet" and pick the PDF.<br>Plans stay on this phone only.</div><div id="stage"><img id="img" alt="Floor plan sheet"><svg id="ov"></svg></div>
+  <div class="zoom"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">&minus;</button><button id="zfit" aria-label="Fit plan" style="font-size:14px">Fit</button></div>
+</div>
+
+<style>
+.panel{margin:0 12px 10px;padding:12px;background:var(--card);border:1px solid var(--line);border-radius:12px}
+.dirs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:8px}
+.dirs button{font-size:22px;padding:0}
+#note{width:100%;font:16px Archivo,system-ui,sans-serif;min-height:44px;margin-top:8px;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);-webkit-user-select:text;user-select:text}
+</style>
+<div class="panel" id="last" hidden>
+  <div><b id="lastT"></b> <span class="small" id="lastS"></span></div>
+  <div class="dirs" id="dirs" hidden></div>
+  <input id="note" placeholder="Note (optional): wall type, ceiling height" maxlength="200">
+  <div class="row" style="padding:8px 0 0"><button id="undo">Undo this pin</button></div>
+</div>
+
+<div class="row">
+  <button id="gpsPin" class="on" hidden>Log photo at blue dot</button>
+  <button id="calBtn">Line up satellite location</button>
+  <button id="savePlan">Save marked-up plan</button>
+  <button id="saveCsv">Save pin list</button>
+  <button id="copyBtn">Copy pin list</button>
+</div>
+<div class="panel" id="cal" hidden>
+  <b>Line up the plan with satellite location</b>
+  <ol style="margin:6px 0;padding-left:20px;font-size:15px">
+    <li>Stand at a spot you can find on the plan (a column grid line crossing, a building corner, near a window is best).</li>
+    <li>Tap that spot on the plan, then press "I'm standing here".</li>
+    <li>Walk to a second spot at least 60 feet away and do the same.</li>
+  </ol>
+  <div id="calS" class="small"></div>
+  <div class="row" style="padding:8px 0 0"><button id="hereBtn" class="go">I'm standing here</button><button id="calReset">Start over</button><button id="calClose">Close</button></div>
+</div>
+
+<style>
+table{width:calc(100% - 24px);margin:0 12px 24px;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:12px;font-size:15px}
+th,td{padding:8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{font-size:13px;color:var(--mut);font-weight:600}
+td.num{font-weight:800;color:var(--pin);white-space:nowrap}
+td.t{white-space:nowrap;font-variant-numeric:tabular-nums}
+td button{min-height:36px;padding:0 10px;font-size:13px}
+</style>
+<h2 style="font-size:17px;margin:6px 12px 8px">Photo spots <span class="small" id="cnt"></span></h2>
+<table><thead><tr><th>Spot</th><th>Time</th><th>Note</th><th></th></tr></thead><tbody id="list"></tbody></table>
+<p class="small" style="margin:0 12px 30px">Times come from this phone's clock. Match them to your camera's time stamps and the Otter counter. Plans and pins are kept on this phone only: save the plan and pin list at the end of each walk.</p>
+
+<script>
+{
+let SHEETS=[];
+const KEY="sitewalk.generic.v1";
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let S={pins:[],start:null,sheet:null,cal:{},job:"",sheets:[]};
+try{const v=JSON.parse(localStorage.getItem(KEY)||"null");if(v&&Array.isArray(v.pins))S=Object.assign(S,v)}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const sheet=()=>SHEETS.find(s=>s.id===S.sheet)||SHEETS[0]||null;
+const pad=n=>String(n).padStart(2,"0");
+const clock=t=>{const d=new Date(t);let h=d.getHours(),ap=h<12?"AM":"PM";h=h%12||12;return h+":"+pad(d.getMinutes())+":"+pad(d.getSeconds())+" "+ap};
+const dur=ms=>{if(ms==null||ms<0)return "-";const s=Math.floor(ms/1000);return pad(Math.floor(s/3600))+":"+pad(Math.floor(s/60)%60)+":"+pad(s%60)};
+const DIRS=[["↖",-45],["↑",0],["↗",45],["→",90],["↙",-135],["↓",180],["↘",135],["←",-90]];
+const dirTxt=d=>d==null?"-":(DIRS.find(x=>x[1]===d)||["?"])[0];
+const msg=(t,w)=>{$("msg").textContent=t;$("msg").className=w?"warn":""};
+
+const vp=$("vp"),stage=$("stage"),img=$("img"),ov=$("ov");
+let V={s:1,x:0,y:0};
+function apply(){stage.style.transform=`translate(${V.x}px,${V.y}px) scale(${V.s})`;draw()}
+function fit(){const sh=sheet();if(!sh)return;const r=vp.getBoundingClientRect();V.s=Math.min(r.width/sh.w,r.height/sh.h);V.x=(r.width-sh.w*V.s)/2;V.y=(r.height-sh.h*V.s)/2;apply()}
+function zoomAt(f,cx,cy){const ns=Math.max(0.05,Math.min(3,V.s*f));V.x=cx-(cx-V.x)*ns/V.s;V.y=cy-(cy-V.y)*ns/V.s;V.s=ns;apply()}
+function loadSheet(){const sh=sheet();$("empty").hidden=!!sh;stage.hidden=!sh;
+  $("floors").innerHTML=SHEETS.map(s=>`<button data-sh="${s.id}" class="${sh&&s.id===sh.id?"on":""}">${esc(s.label)}</button>`).join("");if(!sh)return;S.sheet=sh.id;
+  img.src=sh.src;img.width=sh.w;img.height=sh.h;ov.setAttribute("width",sh.w);ov.setAttribute("height",sh.h);ov.setAttribute("viewBox",`0 0 ${sh.w} ${sh.h}`);
+  fit()}
+$("floors").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;S.sheet=b.dataset.sh;save();loadSheet();render()});
+
+let gps=null,calTmp=null,calOpen=false;
+function geoToPlan(g){const c=S.cal[S.sheet];if(!c||!c.a||!c.b)return null;
+  const lat0=c.a.lat,k=Math.cos(lat0*Math.PI/180)*111320;
+  const L=p=>[(p.lon-c.a.lon)*k,-(p.lat-lat0)*110540];
+  const ga=L(c.a),gb=L(c.b),gp=L(g);
+  const dx=gb[0]-ga[0],dy=gb[1]-ga[1],px=c.b.x-c.a.x,py=c.b.y-c.a.y,den=dx*dx+dy*dy;if(den<1)return null;
+  const ar=(px*dx+py*dy)/den,ai=(py*dx-px*dy)/den;
+  const ux=gp[0]-ga[0],uy=gp[1]-ga[1];
+  return {x:c.a.x+ar*ux-ai*uy,y:c.a.y+ai*ux+ar*uy,k:Math.hypot(ar,ai)}}
+
+function draw(){const sh=sheet(),r=1/V.s;let h="";if(!sh){ov.innerHTML="";return}
+  const c=S.cal[S.sheet];
+  if(calOpen&&c){["a","b"].forEach(k=>{if(c[k])h+=`<g><rect x="${c[k].x-12*r}" y="${c[k].y-12*r}" width="${24*r}" height="${24*r}" fill="#7048e8"/><text x="${c[k].x}" y="${c[k].y+5*r}" font-size="${14*r}" fill="#fff" text-anchor="middle" font-family="Archivo,sans-serif">${k.toUpperCase()}</text></g>`})}
+  if(calTmp)h+=`<circle cx="${calTmp.x}" cy="${calTmp.y}" r="${14*r}" fill="none" stroke="#7048e8" stroke-width="${4*r}"/>`;
+  if(gps){const q=geoToPlan(gps);if(q&&q.x>-sh.w&&q.x<2*sh.w){h+=`<circle cx="${q.x}" cy="${q.y}" r="${Math.max(gps.acc*q.k,10*r)}" fill="#1c7ed6" fill-opacity=".15" stroke="#1c7ed6" stroke-width="${1.5*r}"/><circle cx="${q.x}" cy="${q.y}" r="${8*r}" fill="#1c7ed6" stroke="#fff" stroke-width="${3*r}"/>`}}
+  S.pins.filter(p=>p.sheet===S.sheet).forEach(p=>{
+    if(p.dir!=null){const a=(p.dir-90)*Math.PI/180,L=46*r,w=0.45;
+      h+=`<path d="M${p.x} ${p.y} L${p.x+L*Math.cos(a-w)} ${p.y+L*Math.sin(a-w)} L${p.x+L*Math.cos(a+w)} ${p.y+L*Math.sin(a+w)} Z" fill="#e8590c" fill-opacity=".45"/>`}
+    h+=`<circle cx="${p.x}" cy="${p.y}" r="${13*r}" fill="#e8590c" stroke="#fff" stroke-width="${2*r}"/><text x="${p.x}" y="${p.y+5*r}" font-size="${14*r}" fill="#fff" text-anchor="middle" font-weight="800" font-family="Archivo,sans-serif">${p.n}</text>`});
+  ov.innerHTML=h}
+
+const ptrs=new Map();let g0=null;
+vp.addEventListener("pointerdown",e=>{if(e.target.closest(".zoom"))return;vp.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(ptrs.size===1)g0={x:e.clientX,y:e.clientY,t:Date.now(),multi:false,moved:0};else if(g0)g0.multi=true});
+vp.addEventListener("pointermove",e=>{if(!ptrs.has(e.pointerId))return;const p=ptrs.get(e.pointerId),r=vp.getBoundingClientRect();
+  if(ptrs.size===1){V.x+=e.clientX-p.x;V.y+=e.clientY-p.y;if(g0)g0.moved+=Math.abs(e.clientX-p.x)+Math.abs(e.clientY-p.y);ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});apply()}
+  else if(ptrs.size===2){const [a,b]=[...ptrs.values()],d0=Math.hypot(a.x-b.x,a.y-b.y);ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});const [c,d]=[...ptrs.values()],d1=Math.hypot(c.x-d.x,c.y-d.y);
+    const mx=(c.x+d.x)/2-r.left,my=(c.y+d.y)/2-r.top;if(d0>0)zoomAt(d1/d0,mx,my)}});
+const up=e=>{if(!ptrs.has(e.pointerId))return;ptrs.delete(e.pointerId);
+  if(ptrs.size===0&&g0){if(!g0.multi&&g0.moved<10&&Date.now()-g0.t<600){const r=vp.getBoundingClientRect();tap((e.clientX-r.left-V.x)/V.s,(e.clientY-r.top-V.y)/V.s)}g0=null}};
+vp.addEventListener("pointerup",up);vp.addEventListener("pointercancel",e=>{ptrs.delete(e.pointerId);g0=null});
+vp.addEventListener("wheel",e=>{e.preventDefault();const r=vp.getBoundingClientRect();zoomAt(e.deltaY<0?1.15:1/1.15,e.clientX-r.left,e.clientY-r.top)},{passive:false});
+$("zin").onclick=()=>{const r=vp.getBoundingClientRect();zoomAt(1.4,r.width/2,r.height/2)};
+$("zout").onclick=()=>{const r=vp.getBoundingClientRect();zoomAt(1/1.4,r.width/2,r.height/2)};
+$("zfit").onclick=fit;
+
+function tap(x,y){const sh=sheet();if(!sh)return;if(x<0||y<0||x>sh.w||y>sh.h)return;
+  if(calOpen){calTmp={x,y};calStatus();draw();return}
+  addPin(x,y,"tap",null)}
+function addPin(x,y,src,acc){const t=Date.now(),n=S.pins.reduce((m,p)=>Math.max(m,p.n),0)+1;
+  S.pins.push({n,x:Math.round(x),y:Math.round(y),sheet:S.sheet,t,el:S.start?t-S.start:null,dir:null,note:"",src,acc});save();render();showLast()}
+function lastPin(){return S.pins[S.pins.length-1]}
+function showLast(){const p=lastPin();if(!p){$("last").hidden=true;return}$("last").hidden=false;
+  $("lastT").textContent="Photo spot "+p.n+" - "+clock(p.t);$("lastS").textContent=(p.el!=null?"("+dur(p.el)+" since start) ":"")+(p.src==="gps"?"from blue dot":"");
+  $("dirs").innerHTML=DIRS.map(d=>`<button data-d="${d[1]}" class="${p.dir===d[1]?"on":""}" aria-label="Facing ${d[0]}">${d[0]}</button>`).join("");$("note").value=p.note||""}
+$("dirs").addEventListener("click",e=>{const b=e.target.closest("button"),p=lastPin();if(!b||!p)return;p.dir=+b.dataset.d;save();render();showLast()});
+$("note").addEventListener("input",()=>{const p=lastPin();if(p){p.note=$("note").value;save();render()}});
+$("undo").onclick=()=>{S.pins.pop();save();render();showLast()};
+$("list").addEventListener("click",e=>{const b=e.target.closest("button[data-del]");if(!b)return;S.pins=S.pins.filter(p=>p.n!==+b.dataset.del);save();render();showLast()});
+
+function render(){const L=S.pins.slice().reverse();$("cnt").textContent=S.pins.length?"("+S.pins.length+")":"";
+  $("list").innerHTML=L.length?L.map(p=>`<tr><td class="num">${p.n}</td><td class="t">${clock(p.t)}<br><span class="small">${dur(p.el)} since start${SHEETS.length>1?"<br>"+esc((SHEETS.find(s=>s.id===p.sheet)||{}).label||p.sheet):""}</span></td><td>${esc(p.note||"")}</td><td><button data-del="${p.n}">Delete</button></td></tr>`).join(""):`<tr><td colspan="4" class="small">No photo spots yet. Tap the plan where you are standing each time you take a photo.</td></tr>`;draw()}
+
+function tick(){const t=Date.now();$("now").textContent=clock(t);$("el").textContent=S.start?"Since start "+dur(t-S.start)+" (started "+clock(S.start)+")":"Walk not started"}
+setInterval(tick,500);tick();
+$("startBtn").onclick=()=>{if(S.start&&S.pins.length&&!$("startBtn").dataset.ok){$("startBtn").dataset.ok=1;$("startBtn").textContent="Tap again to restart the clock";setTimeout(()=>{delete $("startBtn").dataset.ok;setStartLabel()},4000);return}
+  S.start=Date.now();save();tick();setStartLabel();msg("Walk started at "+clock(S.start)+". Start Otter now if you haven't.")};
+const setStartLabel=()=>{$("startBtn").textContent=S.start?"Restart walk clock":"Start walk (start Otter now)"};setStartLabel();
+
+let geoOK=false;
+function startGeo(){if(!("geolocation" in navigator)){geoBlocked();return}
+  try{navigator.geolocation.watchPosition(p=>{geoOK=true;gps={lat:p.coords.latitude,lon:p.coords.longitude,acc:p.coords.accuracy};
+    const c=S.cal[S.sheet];$("gpsPin").hidden=!(c&&c.a&&c.b);calStatus();draw()},err=>{if(!geoOK)geoBlocked(err.code===1)},{enableHighAccuracy:true,maximumAge:2000,timeout:20000})}catch(e){geoBlocked()}}
+function geoBlocked(denied){msg(denied?"Location was not allowed. Tap pins still work. To use the blue dot, allow location for this page in Safari settings.":"Satellite location is not available here. Tap pins still work.",true)}
+function calStatus(){const c=S.cal[S.sheet]||{};const n=c.b?"both points set":c.a?"point A set - now point B":"no points yet";
+  $("calS").textContent="Status: "+n+". "+(gps?"Phone says accurate to about "+Math.round(gps.acc*3.28)+" feet.":"Waiting for satellite location...")+(calTmp?" Spot tapped - press I'm standing here.":"")+(c.warn?" "+c.warn:"")}
+$("calBtn").onclick=()=>{calOpen=true;$("cal").hidden=false;calStatus();draw();msg("Lining up: tap your spot on the plan, then press I'm standing here.")};
+$("calClose").onclick=()=>{calOpen=false;calTmp=null;$("cal").hidden=true;draw();msg("Tap the plan where you are standing to log a photo spot.")};
+$("calReset").onclick=()=>{delete S.cal[S.sheet];calTmp=null;save();$("gpsPin").hidden=true;calStatus();draw()};
+$("hereBtn").onclick=()=>{if(!calTmp){msg("Tap your spot on the plan first.",true);return}if(!gps){msg("No satellite location yet. Wait a moment, or this view blocks location.",true);return}
+  const c=S.cal[S.sheet]||{};const pt={x:calTmp.x,y:calTmp.y,lat:gps.lat,lon:gps.lon,acc:gps.acc};if(!c.a)c.a=pt;else c.b=pt;calTmp=null;
+  if(c.a&&c.b){const d=Math.hypot(c.b.x-c.a.x,c.b.y-c.a.y);c.warn=d<200?"Points are close together on the plan: pick two spots farther apart for a better line-up.":"";}
+  S.cal[S.sheet]=c;save();$("gpsPin").hidden=!(c.a&&c.b);calStatus();draw()};
+$("gpsPin").onclick=()=>{const q=gps&&geoToPlan(gps);if(!q){msg("No blue dot yet.",true);return}addPin(q.x,q.y,"gps",gps.acc)};
+
+function csv(){const rows=[["Number","Date","Clock time","Since walk start","Sheet","Note","Plan x","Plan y","Placed by"]];
+  S.pins.forEach(p=>rows.push([p.n,new Date(p.t).toLocaleDateString(),clock(p.t),dur(p.el),p.sheet,p.note||"",p.x,p.y,p.src==="gps"?"blue dot":"tap"]));
+  return rows.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(",")).join("\r\n")}
+let dl=null;try{window.claude&&window.claude.use&&window.claude.use("downloads").then(d=>{dl=d}).catch(()=>{})}catch(e){}
+async function give(name,blob){try{if(dl){await dl.save({filename:name,data:blob});return}}catch(e){}
+  try{const u=URL.createObjectURL(blob),a=document.createElement("a");a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000)}catch(e){msg("Saving is blocked here. Use Copy pin list.",true)}}
+const stamp=()=>{const d=new Date();return pad(d.getMonth()+1)+pad(d.getDate())+String(d.getFullYear()).slice(2)+" "+pad(d.getHours())+pad(d.getMinutes())};
+$("saveCsv").onclick=()=>give(jobName()+" photo spots---"+stamp()+".csv",new Blob([csv()],{type:"text/csv"}));
+$("copyBtn").onclick=async()=>{try{await navigator.clipboard.writeText(csv().replace(/","/g,"\t").replace(/"/g,""));msg("Pin list copied. Paste into Excel or an email.")}catch(e){msg("Copy was blocked here.",true)}};
+$("savePlan").onclick=()=>{const sh=sheet();if(!sh)return;const cv=document.createElement("canvas");cv.width=sh.w;cv.height=sh.h;const x=cv.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,sh.w,sh.h);x.drawImage(img,0,0,sh.w,sh.h);
+  S.pins.filter(p=>p.sheet===S.sheet).forEach(p=>{if(p.dir!=null){const a=(p.dir-90)*Math.PI/180;x.fillStyle="rgba(232,89,12,.45)";x.beginPath();x.moveTo(p.x,p.y);x.lineTo(p.x+110*Math.cos(a-.45),p.y+110*Math.sin(a-.45));x.lineTo(p.x+110*Math.cos(a+.45),p.y+110*Math.sin(a+.45));x.fill()}
+    x.fillStyle="#e8590c";x.strokeStyle="#fff";x.lineWidth=5;x.beginPath();x.arc(p.x,p.y,30,0,7);x.fill();x.stroke();x.fillStyle="#fff";x.font="800 32px Archivo,sans-serif";x.textAlign="center";x.textBaseline="middle";x.fillText(p.n,p.x,p.y+1);
+    x.fillStyle="#12324a";x.font="600 22px Archivo,sans-serif";x.fillText(clock(p.t),p.x,p.y+48)});
+  cv.toBlob(b=>b&&give(jobName()+" "+sheet().label+" marked plan---"+stamp()+".png",b),"image/png")};
+
+const jobName=()=>(S.job||"Site walk").replace(/[^\w .-]/g,"");
+$("job").value=S.job||"";$("job").addEventListener("input",()=>{S.job=$("job").value;save()});
+let DB=null;const dbOpen=()=>new Promise(res=>{try{const r=indexedDB.open("sitewalk",1);r.onupgradeneeded=()=>r.result.createObjectStore("sheets");r.onsuccess=()=>{DB=r.result;res(DB)};r.onerror=()=>res(null)}catch(e){res(null)}});
+const dbDo=(m,...a)=>new Promise(res=>{if(!DB)return res(null);try{const q=DB.transaction("sheets",m==="get"||m==="getAll"?"readonly":"readwrite").objectStore("sheets")[m](...a);q.onsuccess=()=>res(q.result);q.onerror=()=>res(null)}catch(e){res(null)}});
+function addSheet(blob,label,w,h){const id="s"+Date.now()+Math.floor(Math.random()*1000);const src=URL.createObjectURL(blob);SHEETS.push({id,label,src,w,h});S.sheets.push({id,label,w,h});dbDo("put",blob,id);S.sheet=id;save()}
+const imgSize=src=>new Promise((res,rej)=>{const i=new Image();i.onload=()=>res([i.naturalWidth,i.naturalHeight]);i.onerror=rej;i.src=src});
+let pdfLib=null;const loadPdfLib=()=>pdfLib?Promise.resolve(pdfLib):new Promise((res,rej)=>{const s=document.createElement("script");s.src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js";s.onload=()=>{pdfLib=window.pdfjsLib;pdfLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";res(pdfLib)};s.onerror=rej;document.head.appendChild(s)});
+$("file").addEventListener("change",async e=>{const files=[...e.target.files];e.target.value="";let ok=0;
+  for(const f of files){const base=f.name.replace(/\.[^.]+$/,"");
+    try{if(/pdf$/i.test(f.type)||/\.pdf$/i.test(f.name)){msg("Opening "+base+"...");const lib=await loadPdfLib();const pdf=await lib.getDocument({data:await f.arrayBuffer()}).promise;const n=Math.min(pdf.numPages,20);
+        for(let i=1;i<=n;i++){msg("Reading "+base+" page "+i+" of "+n+"...");const pg=await pdf.getPage(i),v1=pg.getViewport({scale:1}),sc=Math.min(4096/Math.max(v1.width,v1.height),150/72),vw=pg.getViewport({scale:sc});
+          const cv=document.createElement("canvas");cv.width=Math.floor(vw.width);cv.height=Math.floor(vw.height);const cx=cv.getContext("2d");cx.fillStyle="#fff";cx.fillRect(0,0,cv.width,cv.height);await pg.render({canvasContext:cx,viewport:vw}).promise;
+          const b=await new Promise(r=>cv.toBlob(r,"image/png"));addSheet(b,n>1?base+" p"+i:base,cv.width,cv.height);ok++}}
+      else{const src=URL.createObjectURL(f);const [w,h]=await imgSize(src);URL.revokeObjectURL(src);addSheet(f,base,w,h);ok++}}
+    catch(err){msg("Couldn't open "+f.name+". Try a PDF or a picture file.",true)}}
+  loadSheet();render();if(ok)msg("Plan loaded. Tap \"Rename sheet\" to call it First floor, Second floor, etc. Then tap the plan where you stand.")});
+const nameBox=document.createElement("input");
+$("ren").onclick=()=>{const sh=sheet();if(!sh)return;const v=(window.prompt?(()=>{try{return prompt("Sheet name (example: Second floor)",sh.label)}catch(e){return null}})():null);if(v&&v.trim()){sh.label=v.trim().slice(0,40);const m=S.sheets.find(s=>s.id===sh.id);if(m)m.label=sh.label;save();loadSheet();render()}};
+$("delS").onclick=()=>{const sh=sheet();if(!sh)return;const b=$("delS");if(!b.dataset.ok){b.dataset.ok=1;b.textContent="Tap again to remove "+sh.label;setTimeout(()=>{delete b.dataset.ok;b.textContent="Remove sheet"},4000);return}
+  delete b.dataset.ok;b.textContent="Remove sheet";SHEETS=SHEETS.filter(s=>s.id!==sh.id);S.sheets=S.sheets.filter(s=>s.id!==sh.id);S.pins=S.pins.filter(p=>p.sheet!==sh.id);delete S.cal[sh.id];dbDo("delete",sh.id);S.sheet=SHEETS[0]?SHEETS[0].id:null;save();loadSheet();render();showLast()};
+$("newWalk").onclick=()=>{const b=$("newWalk");if(!b.dataset.ok){b.dataset.ok=1;b.textContent="Tap again: clear all pins (save first)";setTimeout(()=>{delete b.dataset.ok;b.textContent="New walk (clear pins)"},4000);return}
+  delete b.dataset.ok;b.textContent="New walk (clear pins)";S.pins=[];S.start=null;save();setStartLabel();tick();render();showLast()};
+try{navigator.wakeLock&&navigator.wakeLock.request("screen").catch(()=>{})}catch(e){}
+window.addEventListener("resize",fit);
+img.onload=fit;
+(async()=>{await dbOpen();for(const m of S.sheets){const b=await dbDo("get",m.id);if(b)SHEETS.push({id:m.id,label:m.label,w:m.w,h:m.h,src:URL.createObjectURL(b)})}
+  S.sheets=S.sheets.filter(m=>SHEETS.some(s=>s.id===m.id));loadSheet();render();showLast()})();
+loadSheet();render();showLast();startGeo();
+}
+</script>
+</body>
+</html>
