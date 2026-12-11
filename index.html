@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Site walk photo pins</title>
-<meta name="claude:search" content="A phone tool for construction site walks that logs time-stamped photo moments with a tap anywhere on the screen and places them on a floor plan sheet. The first two moments are placed by hand, then satellite location places the rest and shows a live dot. Exports a marked-up plan image and a moment list.">
+<meta name="claude:search" content="A phone tool for construction site walks. Start walk begins a voice recording counter and location tracking; one tap on the floor plan lines it up, then a tap anywhere logs a time-stamped photo moment at the blue dot, with a faint arrow trail of the path walked. Recordings stack in a list with a limit reminder. Saves on its own; exports a marked-up plan and a moment list.">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
 /* VOICE: plain field tool, big targets
    IDEA: marked-up print set on the tailgate
-   PICTURE: the plan sheet with orange numbered moments
+   PICTURE: the plan sheet with orange moments and a faint blue arrow trail
    COLOUR and TYPE: white sheet, navy bar, safety orange, Archivo
-   LAYOUT: bar, walk controls, plan, moments to place, list */
+   LAYOUT: bar with recordings, walk buttons, plan, list */
 :root{color-scheme:light dark;--bg:light-dark(#eef1f4,#0e161d);--card:light-dark(#fff,#16222c);--ink:light-dark(#11202c,#e6edf3);--mut:light-dark(#566573,#9aa9b6);--line:light-dark(#d3dae1,#2a3a47);--bar:#12324a;--pin:#e8590c;--gps:#1c7ed6}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
@@ -22,23 +22,45 @@ button:focus-visible{outline:3px solid var(--gps);outline-offset:2px}
 .go{background:var(--pin)!important;border-color:var(--pin)!important;color:#fff!important;font-weight:600}
 .on{background:var(--bar)!important;border-color:var(--bar)!important;color:#fff!important}
 .warnb{background:#f59f00!important;border-color:#f59f00!important;color:#11202c!important;font-weight:600}
+.pinb{background:#7048e8!important;border-color:#7048e8!important;color:#fff!important;font-weight:600}
 .small{font-size:13px;color:var(--mut)}
+body.walking .nowalk{display:none!important}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
 <style>
-.top{background:var(--bar);color:#fff;padding:10px 14px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;justify-content:space-between}
-.top h1{font-size:17px;margin:0;font-weight:800;line-height:1.15}
-#job{background:transparent;border:0;border-bottom:1px solid #4f6d85;color:#fff;font:15px Archivo,sans-serif;padding:2px 0;width:min(70vw,320px);-webkit-user-select:text;user-select:text}
+.top{background:var(--bar);color:#fff;padding:8px 12px}
+.toprow{display:flex;flex-wrap:nowrap;gap:6px 12px;align-items:center;justify-content:space-between}
+.top h1{font-size:15px;margin:0;font-weight:800;line-height:1.15}
+#job{background:transparent;border:0;border-bottom:1px solid #4f6d85;color:#fff;font:14px Archivo,sans-serif;padding:1px 0;width:min(46vw,300px);-webkit-user-select:text;user-select:text}
 .clk{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
-.clk b{font-size:20px;display:block}
-#state{display:inline-block;margin-top:2px;padding:2px 10px;border-radius:20px;font-size:13px;font-weight:600;background:#4f6d85}
+.clk b{font-size:18px;display:block}
+#state{display:inline-block;margin-top:2px;padding:1px 8px;border-radius:20px;font-size:13px;font-weight:600;background:#4f6d85}
 #state.walk{background:#2b8a3e}#state.pause{background:#f59f00;color:#11202c}
+#saved{font-size:11px;color:#9fb6c9}
+#recs{margin-top:6px}
+.rec{display:flex;align-items:center;gap:8px;background:#1f3446;border-radius:8px;padding:3px 10px;margin-top:3px;font-size:13px;font-variant-numeric:tabular-nums}
+.rec .sq{width:10px;height:10px;border-radius:2px;background:#888780;flex:none}
+.rec.live{background:#2b3f52;border:1px solid #fa5252}
+.rec.live .sq{border-radius:50%;background:#fa5252;animation:bl 1.2s infinite}
+@keyframes bl{50%{opacity:.25}}
+.rec .len{margin-left:auto;font-weight:600;font-size:15px}
+.rec.live .len{font-size:19px}
+#bar{height:5px;background:#2b3f52;border-radius:3px;margin-top:6px;overflow:hidden}#bar i{display:block;height:5px;width:0;background:#2b8a3e}
+#newRec{width:100%;margin-top:6px;min-height:40px}
 </style>
 <header class="top">
-  <div><h1>Site walk photo pins</h1><input id="job" placeholder="Job name" maxlength="80"></div>
-  <div class="clk"><b id="now">--:--:--</b><span id="state">Not started</span> <span class="small" style="color:#b8c9d8" id="el"></span></div>
+  <div class="toprow">
+    <div><h1>Site walk photo pins</h1><input id="job" placeholder="Job name" maxlength="80"></div>
+    <div class="clk"><b id="now">--:--:--</b><span id="state">Not walking</span> <span id="saved"></span></div>
+  </div>
+  <div id="recs" hidden>
+    <div style="font-size:12px;color:#b8c9d8">Otter recordings (limit <span id="limTxt">60</span> minutes each)</div>
+    <div id="recList"></div>
+    <div id="bar"><i></i></div>
+    <button id="newRec" class="go" hidden>Start new recording</button>
+  </div>
 </header>
 
 <style>
@@ -46,24 +68,41 @@ button:focus-visible{outline:3px solid var(--gps);outline-offset:2px}
 #msg{margin:0 12px;padding:10px 12px;border-radius:10px;background:var(--card);border:1px solid var(--line);font-size:15px}
 #msg.warn{border-color:#f59f00;background:light-dark(#fff8e6,#2b2414)}
 #msg.good{border-color:#2b8a3e;background:light-dark(#ebfbee,#13261a)}
+#msg.pin{border-color:#7048e8;background:light-dark(#f3f0ff,#1d1833);font-weight:600}
 </style>
 <div class="row" id="walkRow">
   <button id="startBtn" class="go">Start walk</button>
   <button id="pauseBtn" class="warnb" hidden>Pause</button>
   <button id="resumeBtn" class="go" hidden>Resume walk</button>
+  <button id="pinBtn" class="pinb" hidden>Start Pin</button>
   <button id="undoBtn" hidden>Undo last tap</button>
   <button id="endBtn" hidden>End walk</button>
 </div>
-<p id="msg">Load the plan, then press Start walk. While walking, tap anywhere on the screen each time you take a photo.</p>
+<p id="msg">Load the plan, then press Start walk.</p>
 <div class="row">
   <span id="floors" style="display:contents"></span>
-  <label class="btn on">+ Load plan sheet<input id="file" type="file" accept="application/pdf,image/*" multiple hidden></label>
-  <button id="ren">Rename sheet</button><button id="delS">Remove sheet</button>
+  <label class="btn on nowalk">+ Load plan sheet<input id="file" type="file" accept="application/pdf,image/*" multiple hidden></label>
+  <button id="ren" class="nowalk">Rename sheet</button><button id="delS" class="nowalk">Remove sheet</button>
+</div>
+
+<style>
+.setup{margin:0 12px 10px;padding:12px;background:var(--card);border:2px solid #f59f00;border-radius:12px}
+.setup select{font:16px Archivo,sans-serif;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 10px}
+.dirs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:6px;max-width:360px}
+.dirs button{font-size:22px;padding:0}
+</style>
+<div class="setup" id="setup" hidden>
+  <b>Plan setup for this sheet (once)</b>
+  <div class="small">Needed so the blue dot lands right. Read both off the sheet.</div>
+  <div style="margin-top:8px">Scale <select id="scaleSel"></select></div>
+  <div id="widthRow" style="margin-top:8px">Paper width of the whole sheet <select id="widthSel"><option value="36">36 inch (24 x 36)</option><option value="42">42 inch (30 x 42)</option><option value="48">48 inch (36 x 48)</option><option value="30">30 inch</option><option value="24">24 inch (18 x 24)</option><option value="17">17 inch (11 x 17)</option><option value="11">11 inch (8.5 x 11)</option></select></div>
+  <div style="margin-top:8px">Which way does the north arrow point?</div>
+  <div class="dirs" id="northDirs"></div>
 </div>
 
 <style>
 #vp{position:relative;margin:4px 12px 10px;height:clamp(300px,calc((100vw - 24px)*0.85),62vh);background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden;touch-action:none}
-#vp.walking{border:3px dashed var(--pin)}
+#vp.walking{border:3px dashed var(--pin)}#vp.pinning{border:4px solid #7048e8}
 #stage{position:absolute;left:0;top:0;transform-origin:0 0}
 #stage img{display:block;pointer-events:none}
 #ov{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
@@ -71,7 +110,7 @@ button:focus-visible{outline:3px solid var(--gps);outline-offset:2px}
 .zoom button{width:44px;padding:0;font-size:22px;background:#fff;color:#12324a;border-color:#b6c2cc}
 #empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:20px;color:#566573}
 #flash{position:fixed;left:50%;top:40%;transform:translate(-50%,-50%);z-index:20;background:var(--pin);color:#fff;font-weight:800;font-size:26px;padding:22px 28px;border-radius:16px;text-align:center;pointer-events:none;opacity:0;transition:opacity .25s}
-#flash.show{opacity:1;transition:none}
+#flash.show{opacity:1;transition:none}#flash.purple{background:#7048e8}#flash.red{background:#e03131}
 #flash span{display:block;font-size:16px;font-weight:600;margin-top:4px}
 </style>
 <div id="vp">
@@ -87,7 +126,7 @@ button:focus-visible{outline:3px solid var(--gps);outline-offset:2px}
 .chips button{min-height:40px;font-size:14px}
 </style>
 <div class="panel" id="todo" hidden>
-  <b>Moments to place <span id="todoN"></span></b>
+  <b>Moments not on the plan yet <span id="todoN"></span></b>
   <div class="small" id="todoHelp"></div>
   <div class="chips" id="chips"></div>
   <div class="row" style="padding:8px 0 0"><button id="autoBtn" class="on" hidden></button></div>
@@ -101,32 +140,41 @@ td.num{font-weight:800;color:var(--pin);white-space:nowrap}
 td.t{white-space:nowrap;font-variant-numeric:tabular-nums}
 td input{width:100%;min-width:90px;font:15px Archivo,sans-serif;padding:6px 8px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);-webkit-user-select:text;user-select:text}
 td button{min-height:36px;padding:0 10px;font-size:13px}
+details{margin:0 12px 10px}summary{min-height:44px;display:flex;align-items:center;font-weight:600;cursor:pointer}
 </style>
 <div class="row">
-  <button id="savePlan">Save marked-up plan</button><button id="saveCsv">Save moment list</button><button id="copyBtn">Copy moment list</button><button id="newWalk">New walk (clear moments)</button>
+  <button id="savePlan">Save marked-up plan</button><button id="saveCsv">Save moment list</button><button id="copyBtn">Copy moment list</button><button id="newWalk">New walk (clear all)</button>
 </div>
 <h2 style="font-size:17px;margin:6px 12px 8px">Photo moments <span class="small" id="cnt"></span></h2>
 <table><thead><tr><th>Moment</th><th>Time</th><th>Spot</th><th>Note</th><th></th></tr></thead><tbody id="list"></tbody></table>
-<p class="small" style="margin:0 12px 30px">Times come from this phone's clock: match them to your Insta360 photo times and the Otter recording. Keep this screen open while walking: if the phone locks or you switch apps, location stops until you come back. Plans and moments stay on this phone only; save them at the end of each walk.</p>
+<details class="panel"><summary>Settings</summary>
+  <div style="margin:6px 0">Otter limit per recording: <select id="limSel"><option>30</option><option selected>60</option><option>90</option><option>240</option></select> minutes. A voice says "Otter limit" when it's reached.</div>
+  <label style="display:flex;gap:8px;align-items:center;min-height:44px"><input type="checkbox" id="otterChk" style="width:22px;height:22px"> Start and stop Otter from this app (needs the 3 Otter shortcuts on this iPhone)</label>
+  <button id="testVoice">Test the voice</button>
+</details>
+<p class="small" style="margin:0 12px 30px">Everything saves on this phone by itself after every tap. Keep this screen open while walking: if the phone locks or you switch apps, location pauses until you come back. Times come from this phone's clock: match them to your Insta360 photo times and the Otter recordings. Plans and moments stay on this phone only.</p>
 
 <script>
 {
 const BUILTIN=[];
-const KEY="sitewalk.generic.v2";
+const KEY="sitewalk.generic.v3";
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-let S={pins:[],start:null,sheet:null,job:"",sheets:[],mode:"idle"};
+let S={pins:[],trail:[],recs:[],start:null,sheet:null,job:"",sheets:[],mode:"idle",anchor:{},limit:60,otter:true};
 try{const v=JSON.parse(localStorage.getItem(KEY)||"null");if(v&&Array.isArray(v.pins))S=Object.assign(S,v)}catch(e){}
-S.pins.forEach(p=>{if(p.src==="tap")p.src="hand"});
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
-let SHEETS=BUILTIN.slice();
-const sheet=()=>SHEETS.find(s=>s.id===S.sheet)||SHEETS[0]||null;
+S.trail=S.trail||[];S.recs=S.recs||[];S.anchor=S.anchor||{};
 const pad=n=>String(n).padStart(2,"0");
 const clock=t=>{const d=new Date(t);let h=d.getHours(),ap=h<12?"AM":"PM";h=h%12||12;return h+":"+pad(d.getMinutes())+":"+pad(d.getSeconds())+" "+ap};
-const dur=ms=>{if(ms==null||ms<0)return "-";const s=Math.floor(ms/1000);return pad(Math.floor(s/3600))+":"+pad(Math.floor(s/60)%60)+":"+pad(s%60)};
+const dur=ms=>{if(ms==null||ms<0)return "-";const s=Math.floor(ms/1000),h=Math.floor(s/3600);return (h?pad(h)+":":"")+pad(Math.floor(s/60)%60)+":"+pad(s%60)};
+let savedAt=0;const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S));savedAt=Date.now();$("saved").textContent="Saved "+clock(savedAt)}catch(e){$("saved").textContent="Not saving: phone storage full or blocked"}};
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden")save()});
+let SHEETS=BUILTIN.slice();
+const sheet=()=>SHEETS.find(s=>s.id===S.sheet)||SHEETS[0]||null;
+const meta=id=>BUILTIN.find(b=>b.id===id)||S.sheets.find(s=>s.id===id)||null;
 const msg=(t,k)=>{$("msg").textContent=t;$("msg").className=k||""};
 const label=id=>(SHEETS.find(s=>s.id===id)||{}).label||"sheet";
 
+/* plan view */
 const vp=$("vp"),stage=$("stage"),img=$("img"),ov=$("ov");
 let V={s:1,x:0,y:0};
 function apply(){stage.style.transform=`translate(${V.x}px,${V.y}px) scale(${V.s})`;draw()}
@@ -134,100 +182,156 @@ function fit(){const sh=sheet();if(!sh)return;const r=vp.getBoundingClientRect()
 function zoomAt(f,cx,cy){const ns=Math.max(0.03,Math.min(3,V.s*f));V.x=cx-(cx-V.x)*ns/V.s;V.y=cy-(cy-V.y)*ns/V.s;V.s=ns;apply()}
 function loadSheet(){const sh=sheet();$("empty").hidden=!!sh;stage.hidden=!sh;
   $("floors").innerHTML=SHEETS.map(s=>`<button data-sh="${s.id}" class="${sh&&s.id===sh.id?"on":""}">${esc(s.label)}</button>`).join("");
-  if(!sh){draw();return}S.sheet=sh.id;img.src=sh.src;img.width=sh.w;img.height=sh.h;ov.setAttribute("width",sh.w);ov.setAttribute("height",sh.h);ov.setAttribute("viewBox",`0 0 ${sh.w} ${sh.h}`);fit()}
+  if(!sh){draw();setupPanel();return}S.sheet=sh.id;img.src=sh.src;img.width=sh.w;img.height=sh.h;ov.setAttribute("width",sh.w);ov.setAttribute("height",sh.h);ov.setAttribute("viewBox",`0 0 ${sh.w} ${sh.h}`);fit();setupPanel()}
 $("floors").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;S.sheet=b.dataset.sh;save();loadSheet();render()});
 
-/* location fit: from moments placed by hand that have satellite readings */
-const LL=(p,o)=>[(p.lon-o.lon)*Math.cos(o.lat*Math.PI/180)*111320,-(p.lat-o.lat)*110540];
-function fitFor(id){const P=S.pins.filter(p=>p.sheet===id&&p.src==="hand"&&p.lat!=null&&p.x!=null);if(P.length<2)return null;
-  const o=P[0],G=P.map(p=>LL(p,o));const gm=[0,0],pm=[0,0];P.forEach((p,i)=>{gm[0]+=G[i][0];gm[1]+=G[i][1];pm[0]+=p.x;pm[1]+=p.y});
+/* plan setup: scale and north */
+const SCALES=[["1/16 inch = 1 foot",1/16],["3/32 inch = 1 foot",3/32],["1/8 inch = 1 foot",1/8],["3/16 inch = 1 foot",3/16],["1/4 inch = 1 foot",1/4],["3/8 inch = 1 foot",3/8],["1/2 inch = 1 foot",1/2],["3/4 inch = 1 foot",3/4],["1 inch = 1 foot",1],["1 inch = 10 feet",1/10],["1 inch = 20 feet",1/20],["1 inch = 30 feet",1/30],["1 inch = 40 feet",1/40],["1 inch = 50 feet",1/50],["1 inch = 100 feet",1/100]];
+const NDIRS=[["↖",315],["↑",0],["↗",45],["→",90],["↙",225],["↓",180],["↘",135],["←",270]];
+$("scaleSel").innerHTML='<option value="">Pick the scale</option>'+SCALES.map(s=>`<option value="${s[1]}">${s[0]}</option>`).join("");
+function pxPerM(m){if(!m)return null;if(m.pxPerM)return m.pxPerM;if(!m.inPerFt)return null;const dpi=m.dpi||(m.w/(m.widthIn||36));return dpi*m.inPerFt*3.28084}
+function setupPanel(){const sh=sheet(),m=sh&&meta(sh.id);const builtin=sh&&BUILTIN.some(b=>b.id===sh.id);
+  if(!sh||builtin){$("setup").hidden=true;return}
+  $("setup").hidden=!!(m&&m.inPerFt&&m.north!=null)&&!$("setup").dataset.open;
+  $("scaleSel").value=m&&m.inPerFt?String(m.inPerFt):"";$("widthRow").hidden=!!(m&&m.dpi);$("widthSel").value=String((m&&m.widthIn)||36);
+  $("northDirs").innerHTML=NDIRS.map(d=>`<button data-n="${d[1]}" class="${m&&m.north===d[1]?"on":""}" aria-label="North arrow points ${d[0]}">${d[0]}</button>`).join("")}
+$("scaleSel").onchange=()=>{const m=meta(S.sheet);if(!m)return;m.inPerFt=+$("scaleSel").value||null;delete m.pxPerM;save();setupDone()};
+$("widthSel").onchange=()=>{const m=meta(S.sheet);if(!m)return;m.widthIn=+$("widthSel").value;save();setupDone()};
+$("northDirs").addEventListener("click",e=>{const b=e.target.closest("button");const m=meta(S.sheet);if(!b||!m)return;m.north=+b.dataset.n;save();setupDone()});
+function setupDone(){const m=meta(S.sheet);setupPanel();if(m&&m.inPerFt&&m.north!=null){$("setup").hidden=true;msg("Plan setup saved for "+label(S.sheet)+". Press Start walk when you're on site.","good")}}
+
+/* location math */
+const EN=(g,o)=>[(g.lon-o.lon)*Math.cos(o.lat*Math.PI/180)*111320,(g.lat-o.lat)*110540];
+function fitFor(id){const a=S.anchor[id],m=meta(id),k=pxPerM(m);
+  if(a&&a.lat!=null&&k&&m.north!=null){const th=m.north*Math.PI/180,nx=Math.sin(th),ny=-Math.cos(th),ex=Math.cos(th),ey=Math.sin(th);
+    return {k,map:g=>{const [E,N]=EN(g,a);return {x:a.x+k*(E*ex+N*nx),y:a.y+k*(E*ey+N*ny)}}}}
+  const P=S.pins.filter(p=>p.sheet===id&&p.src==="hand"&&p.lat!=null&&p.x!=null);if(P.length<2)return null;
+  const o=P[0],G=P.map(p=>{const q=EN(p,o);return [q[0],-q[1]]});const gm=[0,0],pm=[0,0];P.forEach((p,i)=>{gm[0]+=G[i][0];gm[1]+=G[i][1];pm[0]+=p.x;pm[1]+=p.y});
   gm[0]/=P.length;gm[1]/=P.length;pm[0]/=P.length;pm[1]/=P.length;let ar=0,ai=0,den=0,spread=0;
   P.forEach((p,i)=>{const gx=G[i][0]-gm[0],gy=G[i][1]-gm[1],px=p.x-pm[0],py=p.y-pm[1];ar+=px*gx+py*gy;ai+=py*gx-px*gy;den+=gx*gx+gy*gy;spread=Math.max(spread,Math.hypot(gx,gy))});
-  if(den<1||spread<5)return {weak:true};ar/=den;ai/=den;
-  return {k:Math.hypot(ar,ai),map:g=>{const q=LL(g,o),ux=q[0]-gm[0],uy=q[1]-gm[1];return {x:pm[0]+ar*ux-ai*uy,y:pm[1]+ai*ux+ar*uy}}}}
+  if(den<1||spread<5)return null;ar/=den;ai/=den;
+  return {k:Math.hypot(ar,ai),map:g=>{const q=EN(g,o),ux=q[0]-gm[0],uy=-q[1]-gm[1];return {x:pm[0]+ar*ux-ai*uy,y:pm[1]+ai*ux+ar*uy}}}}
 
-let gps=null,sel=null;
+/* drawing: trail arrows, moments, dot, start pin */
+let gps=null,sm=null,sel=null,pinPending=false,anchorUntil=0,aw=null;
 function draw(){const sh=sheet();if(!sh){ov.innerHTML="";return}const r=1/V.s;let h="";const F=fitFor(sh.id);
-  if(gps&&F&&F.map&&S.mode==="walk"){const q=F.map(gps);h+=`<circle cx="${q.x}" cy="${q.y}" r="${Math.max(gps.acc*F.k,10*r)}" fill="#1c7ed6" fill-opacity=".15" stroke="#1c7ed6" stroke-width="${1.5*r}"/><circle cx="${q.x}" cy="${q.y}" r="${8*r}" fill="#1c7ed6" stroke="#fff" stroke-width="${3*r}"/>`}
-  S.pins.filter(p=>p.sheet===sh.id&&p.x!=null).forEach(p=>{const c=p.src==="hand"?"#e8590c":"#c2410c";
-    h+=`<circle cx="${p.x}" cy="${p.y}" r="${13*r}" fill="${c}" stroke="${p.src==="hand"?"#fff":"#ffd8a8"}" stroke-width="${(p.src==="hand"?2:3)*r}"/><text x="${p.x}" y="${p.y+5*r}" font-size="${14*r}" fill="#fff" text-anchor="middle" font-weight="800" font-family="Archivo,sans-serif">${p.n}</text>`});
+  if(F){const T=S.trail.filter(t=>t.sheet===sh.id).map(t=>F.map(t));const L=9*r;
+    for(let i=1;i<T.length;i++){const a=T[i-1],b=T[i],ang=Math.atan2(b.y-a.y,b.x-a.x);if(Math.hypot(b.x-a.x,b.y-a.y)<1)continue;
+      const tip=[b.x+L*Math.cos(ang),b.y+L*Math.sin(ang)],l=[b.x+L*Math.cos(ang+2.5),b.y+L*Math.sin(ang+2.5)],rr=[b.x+L*Math.cos(ang-2.5),b.y+L*Math.sin(ang-2.5)];
+      h+=`<path d="M${tip[0]} ${tip[1]}L${l[0]} ${l[1]}L${rr[0]} ${rr[1]}Z" fill="#1c7ed6" fill-opacity=".35"/>`}}
+  const a=S.anchor[sh.id];if(a)h+=`<rect x="${a.x-10*r}" y="${a.y-10*r}" width="${20*r}" height="${20*r}" fill="#7048e8"/><text x="${a.x}" y="${a.y+5*r}" font-size="${13*r}" fill="#fff" text-anchor="middle" font-family="Archivo,sans-serif">S</text>`;
+  if(gps&&F&&S.mode==="walk"){const q=F.map(sm||gps);h+=`<circle cx="${q.x}" cy="${q.y}" r="${Math.max(gps.acc*F.k,10*r)}" fill="#1c7ed6" fill-opacity=".12" stroke="#1c7ed6" stroke-width="${1.5*r}"/><circle cx="${q.x}" cy="${q.y}" r="${8*r}" fill="#1c7ed6" stroke="#fff" stroke-width="${3*r}"/>`}
+  S.pins.filter(p=>p.sheet===sh.id&&p.x!=null).forEach(p=>{h+=`<circle cx="${p.x}" cy="${p.y}" r="${13*r}" fill="#e8590c" stroke="#fff" stroke-width="${2*r}"/><text x="${p.x}" y="${p.y+5*r}" font-size="${14*r}" fill="#fff" text-anchor="middle" font-weight="800" font-family="Archivo,sans-serif">${p.n}</text>`});
   ov.innerHTML=h}
 
-/* plan gestures: pan, pinch, drag a moment, place a moment */
+/* gestures when not walking: pan, pinch, drag a moment, place a moment */
 const ptrs=new Map();let g0=null;
 const toPlan=(cx,cy)=>{const r=vp.getBoundingClientRect();return {x:(cx-r.left-V.x)/V.s,y:(cy-r.top-V.y)/V.s}};
 function hitPin(cx,cy){const sh=sheet();if(!sh)return null;const q=toPlan(cx,cy);let best=null,bd=26/V.s;
   S.pins.filter(p=>p.sheet===sh.id&&p.x!=null).forEach(p=>{const d=Math.hypot(p.x-q.x,p.y-q.y);if(d<bd){bd=d;best=p}});return best}
 vp.addEventListener("pointerdown",e=>{if(e.target.closest(".zoom")||S.mode==="walk")return;vp.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
-  if(ptrs.size===1)g0={x:e.clientX,y:e.clientY,t:Date.now(),multi:false,moved:0,drag:hitPin(e.clientX,e.clientY)};else if(g0){g0.multi=true;g0.drag=null}});
+  if(ptrs.size===1)g0={t:Date.now(),multi:false,moved:0,drag:hitPin(e.clientX,e.clientY)};else if(g0){g0.multi=true;g0.drag=null}});
 vp.addEventListener("pointermove",e=>{if(!ptrs.has(e.pointerId))return;const p=ptrs.get(e.pointerId),r=vp.getBoundingClientRect();
   if(ptrs.size===1&&g0){const dx=e.clientX-p.x,dy=e.clientY-p.y;g0.moved+=Math.abs(dx)+Math.abs(dy);ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
     if(g0.drag&&g0.moved>6){const q=toPlan(e.clientX,e.clientY);g0.drag.x=Math.round(q.x);g0.drag.y=Math.round(q.y);g0.drag.src="hand";draw()}else if(!g0.drag){V.x+=dx;V.y+=dy;apply()}}
   else if(ptrs.size===2){const [a,b]=[...ptrs.values()],d0=Math.hypot(a.x-b.x,a.y-b.y);ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});const [c,d]=[...ptrs.values()],d1=Math.hypot(c.x-d.x,c.y-d.y);
     if(d0>0)zoomAt(d1/d0,(c.x+d.x)/2-r.left,(c.y+d.y)/2-r.top)}});
 vp.addEventListener("pointerup",e=>{if(!ptrs.has(e.pointerId))return;ptrs.delete(e.pointerId);
-  if(ptrs.size===0&&g0){if(g0.drag&&g0.moved>6){save();render()}else if(!g0.multi&&g0.moved<12&&Date.now()-g0.t<700&&sel!=null){const q=toPlan(e.clientX,e.clientY),sh=sheet(),p=S.pins.find(x=>x.n===sel);
-      if(p&&sh&&q.x>=0&&q.y>=0&&q.x<=sh.w&&q.y<=sh.h){p.x=Math.round(q.x);p.y=Math.round(q.y);p.sheet=sh.id;p.src="hand";sel=null;save();render();afterPlace()}}g0=null}});
+  if(ptrs.size===0&&g0){if(g0.drag&&g0.moved>6){save();render()}else if(!g0.multi&&g0.moved<12&&Date.now()-g0.t<700){const q=toPlan(e.clientX,e.clientY),sh=sheet();
+      if(sh&&q.x>=0&&q.y>=0&&q.x<=sh.w&&q.y<=sh.h){if(pinPending)setAnchor(q);else if(sel!=null){const p=S.pins.find(x=>x.n===sel);if(p){p.x=Math.round(q.x);p.y=Math.round(q.y);p.sheet=sh.id;p.src="hand";sel=null;save();render()}}}}g0=null}});
 vp.addEventListener("pointercancel",e=>{ptrs.delete(e.pointerId);g0=null});
 vp.addEventListener("wheel",e=>{e.preventDefault();const r=vp.getBoundingClientRect();zoomAt(e.deltaY<0?1.15:1/1.15,e.clientX-r.left,e.clientY-r.top)},{passive:false});
 $("zin").onclick=()=>{const r=vp.getBoundingClientRect();zoomAt(1.4,r.width/2,r.height/2)};
 $("zout").onclick=()=>{const r=vp.getBoundingClientRect();zoomAt(1/1.4,r.width/2,r.height/2)};
 $("zfit").onclick=fit;
-function afterPlace(){const F=fitFor(S.sheet);const hand=S.pins.filter(p=>p.sheet===S.sheet&&p.src==="hand"&&p.lat!=null).length;
-  if(F&&F.map)msg("Location is lined up for "+label(S.sheet)+". New moments land on the plan by themselves; the blue dot shows while walking.","good");
-  else if(F&&F.weak)msg("Those two moments were taken too close together. Place one taken farther away (60 feet or more).","warn");
-  else if(hand===1)msg("1 of 2 placed. Place one more moment taken at least 60 feet away and location takes over.");}
 
-/* walk: tap anywhere logs a moment */
+/* start pin */
+function askPin(){const sh=sheet(),m=sh&&meta(sh.id);if(!sh)return;
+  if(!pxPerM(m)||m.north==null){$("setup").dataset.open=1;setupPanel();$("setup").hidden=false;msg("First set the plan scale and north arrow (orange box), then press Start Pin.","warn");return}
+  pinPending=true;vp.classList.add("pinning");$("pinBtn").textContent="Cancel pin";msg("Tap the plan where you are standing right now.","pin");vp.scrollIntoView({block:"center",behavior:"smooth"})}
+function endPin(){pinPending=false;vp.classList.remove("pinning");$("pinBtn").textContent="Start Pin"}
+function setAnchor(q){const sh=sheet();endPin();aw={w:0,lat:0,lon:0};S.anchor[sh.id]={x:Math.round(q.x),y:Math.round(q.y),lat:null,lon:null,acc:null,t:Date.now()};anchorUntil=Date.now()+10000;
+  if(gps)feedAnchor(gps);save();render();flash("Start Pin set","Hold still about 10 seconds","purple");
+  msg("Start Pin set. Hold still about 10 seconds while location settles, then walk. Tap anywhere for each photo.","good")}
+function feedAnchor(g){const a=S.anchor[S.sheet];if(!a||Date.now()>anchorUntil||!aw)return;const w=1/Math.max(4,g.acc)**2;aw.w+=w;aw.lat+=g.lat*w;aw.lon+=g.lon*w;
+  a.lat=aw.lat/aw.w;a.lon=aw.lon/aw.w;a.acc=Math.round(g.acc);sm=null}
+$("pinBtn").onclick=()=>{if(pinPending){endPin();msg("Walking. Tap anywhere for each photo.","good");return}askPin()};
+
+/* location tracking and trail */
 let watch=null,lock=null;
+function onPos(p){gps={lat:p.coords.latitude,lon:p.coords.longitude,acc:p.coords.accuracy,t:Date.now()};
+  feedAnchor(gps);sm=sm?{lat:sm.lat+0.5*(gps.lat-sm.lat),lon:sm.lon+0.5*(gps.lon-sm.lon)}:{lat:gps.lat,lon:gps.lon};
+  if(S.mode==="walk"&&gps.acc<60&&S.sheet&&Date.now()>anchorUntil){const T=S.trail.filter(t=>t.sheet===S.sheet),last=T[T.length-1];
+    if(!last||Math.hypot(...EN(sm,last))>=1.8){S.trail.push({sheet:S.sheet,lat:+sm.lat.toFixed(7),lon:+sm.lon.toFixed(7),t:Date.now()});save()}}
+  draw()}
 function startGeo(){if(watch!=null||!("geolocation" in navigator))return;
-  try{watch=navigator.geolocation.watchPosition(p=>{gps={lat:p.coords.latitude,lon:p.coords.longitude,acc:p.coords.accuracy,t:Date.now()};draw()},
-    err=>{if(err.code===1)msg("Location was not allowed. Moments still log with their times; place them by hand. To allow it: iPhone Settings, Safari, Location.","warn")},{enableHighAccuracy:true,maximumAge:2000,timeout:20000})}catch(e){}}
+  try{watch=navigator.geolocation.watchPosition(onPos,err=>{if(err.code===1)msg("Location was not allowed. Moments still log with their times. To allow it: iPhone Settings, Safari, Location.","warn")},{enableHighAccuracy:true,maximumAge:2000,timeout:20000})}catch(e){}}
 function stopGeo(){try{if(watch!=null)navigator.geolocation.clearWatch(watch)}catch(e){}watch=null}
-async function wake(on){try{if(on&&navigator.wakeLock){lock=await navigator.wakeLock.request("screen")}else if(lock){await lock.release();lock=null}}catch(e){}}
+async function wake(on){try{if(on&&navigator.wakeLock){if(!lock)lock=await navigator.wakeLock.request("screen");lock.onrelease=()=>{lock=null}}else if(lock){await lock.release();lock=null}}catch(e){}}
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&S.mode==="walk")wake(true)});
-function setMode(m){S.mode=m;save();vp.classList.toggle("walking",m==="walk");
-  $("startBtn").hidden=m!=="idle";$("pauseBtn").hidden=m!=="walk";$("resumeBtn").hidden=m!=="pause";$("undoBtn").hidden=m!=="walk";$("endBtn").hidden=m==="idle";
-  const st=$("state");st.textContent=m==="walk"?"Walking - tap anywhere":m==="pause"?"Paused":"Not walking";st.className=m==="walk"?"walk":m==="pause"?"pause":"";
-  if(m==="walk"){startGeo();wake(true)}else{stopGeo();wake(false)}tick();draw()}
-$("startBtn").onclick=()=>{if(!sheet()){msg("Load the plan sheet first.","warn");return}S.start=Date.now();setMode("walk");sel=null;render();
-  msg("Walking. Tap anywhere on the screen each time you take a photo. Pause any time to place moments by hand.","good")};
-$("pauseBtn").onclick=()=>{setMode("pause");render();const n=S.pins.filter(p=>p.x==null).length;msg("Paused. Taps don't log now."+(n?" Tap a moment number below, then tap where it was on the plan.":""))};
-$("resumeBtn").onclick=()=>{setMode("walk");sel=null;render();msg("Walking again. Tap anywhere for each photo.","good")};
+
+/* Otter recordings */
+const liveRec=()=>{const r=S.recs[S.recs.length-1];return r&&!r.end?r:null};
+function otter(name){if(!S.otter)return;try{const a=document.createElement("a");a.href="shortcuts://run-shortcut?name="+encodeURIComponent(name);document.body.appendChild(a);a.click();a.remove()}catch(e){}}
+function recStart(){S.recs.push({n:S.recs.length+1,start:Date.now(),end:null,spoke:false})}
+function recEnd(){const r=liveRec();if(r)r.end=Date.now()}
+function speak(t,vol){try{const u=new SpeechSynthesisUtterance(t);u.volume=vol==null?1:vol;u.rate=0.95;speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){}}
+function renderRecs(){const R=S.recs;$("recs").hidden=!R.length;$("limTxt").textContent=S.limit;const lim=S.limit*60000,now=Date.now();
+  $("recList").innerHTML=R.map(r=>r.end?`<div class="rec"><span class="sq"></span><span>Recording ${r.n} <span style="color:#b8c9d8">${clock(r.start)} - ${clock(r.end)}</span></span><span class="len">${dur(r.end-r.start)}</span></div>`
+    :`<div class="rec live"><span class="sq"></span><span>Recording ${r.n} - live <span style="color:#b8c9d8">from ${clock(r.start)}</span></span><span class="len" id="liveLen">${dur(now-r.start)}</span></div>`).join("");
+  const L=liveRec();$("newRec").hidden=!L;const b=$("bar").firstElementChild;if(L){const e=now-L.start;b.style.width=Math.min(100,e/lim*100)+"%";b.style.background=e>=lim-60000?"#fa5252":e>=lim-300000?"#f59f00":"#2b8a3e"}else b.style.width="0"}
+$("newRec").onclick=()=>{recEnd();recStart();save();renderRecs();otter("Restart Otter");flash("Recording "+S.recs.length+" started",clock(Date.now()),"")};
+function recTick(){const L=liveRec();if(!L)return;const e=Date.now()-L.start,el=$("liveLen");if(el)el.textContent=dur(e);const lim=S.limit*60000,b=$("bar").firstElementChild;
+  b.style.width=Math.min(100,e/lim*100)+"%";b.style.background=e>=lim-60000?"#fa5252":e>=lim-300000?"#f59f00":"#2b8a3e";
+  if(e>=lim&&!L.spoke){L.spoke=true;save();speak("Otter limit");flash("Otter limit","Press Start new recording","red")}}
+
+/* walk modes */
+function setMode(m){S.mode=m;save();vp.classList.toggle("walking",m==="walk");document.body.classList.toggle("walking",m==="walk");if(m!=="walk")endPin();
+  $("startBtn").hidden=m!=="idle";$("pauseBtn").hidden=m!=="walk";$("resumeBtn").hidden=m!=="pause";$("pinBtn").hidden=m!=="walk";$("undoBtn").hidden=m!=="walk";$("endBtn").hidden=m==="idle";
+  const st=$("state");st.textContent=m==="walk"?"Walking":m==="pause"?"Paused":"Not walking";st.className=m==="walk"?"walk":m==="pause"?"pause":"";
+  if(m==="walk"){startGeo();wake(true)}else{stopGeo();wake(false)}renderRecs();draw()}
+$("startBtn").onclick=()=>{if(!sheet()){msg("Load the plan sheet first.","warn");return}speak(" ",0);S.start=Date.now();recStart();setMode("walk");sel=null;render();askPin();otter("Start Otter")};
+$("pauseBtn").onclick=()=>{recEnd();setMode("pause");render();msg("Paused: tracking stopped, Otter stopped. Press Resume walk to go on (starts a new recording).");otter("Stop Otter")};
+$("resumeBtn").onclick=()=>{speak(" ",0);recStart();setMode("walk");sel=null;render();msg("Walking again. Tap anywhere for each photo.","good");otter("Start Otter")};
 $("endBtn").onclick=()=>{const b=$("endBtn");if(!b.dataset.ok){b.dataset.ok=1;b.textContent="Tap again to end";setTimeout(()=>{delete b.dataset.ok;b.textContent="End walk"},4000);return}
-  delete b.dataset.ok;b.textContent="End walk";setMode("idle");render();msg("Walk ended. Place any leftover moments, then save the plan and the list.")};
-$("undoBtn").onclick=()=>{const p=S.pins[S.pins.length-1];if(!p)return;S.pins.pop();save();render();flash("Removed moment "+p.n,"")};
-let ft=null;function flash(a,b){const f=$("flash");f.innerHTML=esc(a)+(b?"<span>"+esc(b)+"</span>":"");f.classList.add("show");clearTimeout(ft);ft=setTimeout(()=>f.classList.remove("show"),900)}
-function logMoment(){const t=Date.now(),sh=sheet(),n=S.pins.reduce((m,p)=>Math.max(m,p.n),0)+1;
-  const fresh=gps&&t-gps.t<20000?gps:null;const p={n,t,el:S.start?t-S.start:null,sheet:sh?sh.id:null,lat:fresh?fresh.lat:null,lon:fresh?fresh.lon:null,acc:fresh?Math.round(fresh.acc):null,x:null,y:null,src:null,note:""};
-  const F=sh&&fresh&&fitFor(sh.id);if(F&&F.map){const q=F.map(fresh);p.x=Math.round(q.x);p.y=Math.round(q.y);p.src="auto"}
-  S.pins.push(p);save();render();flash("Moment "+n,clock(t)+(p.src==="auto"?" - placed":""))}
+  delete b.dataset.ok;b.textContent="End walk";recEnd();setMode("idle");render();msg("Walk ended. Save the marked-up plan and the moment list.");otter("Stop Otter")};
+$("undoBtn").onclick=()=>{const p=S.pins[S.pins.length-1];if(!p)return;S.pins.pop();save();render();flash("Removed moment "+p.n,"","")};
+let ft=null;function flash(a,b,c){const f=$("flash");f.className="";if(c)f.classList.add(c);f.innerHTML=esc(a)+(b?"<span>"+esc(b)+"</span>":"");void f.offsetWidth;f.classList.add("show");clearTimeout(ft);ft=setTimeout(()=>f.classList.remove("show"),1000)}
+function logMoment(){const t=Date.now(),sh=sheet(),n=S.pins.reduce((m,p)=>Math.max(m,p.n),0)+1,R=liveRec();
+  const fresh=gps&&t-gps.t<20000?gps:null;const p={n,t,el:S.start?t-S.start:null,rec:R?R.n:null,recAt:R?t-R.start:null,sheet:sh?sh.id:null,lat:fresh?fresh.lat:null,lon:fresh?fresh.lon:null,acc:fresh?Math.round(fresh.acc):null,x:null,y:null,src:null,note:""};
+  const F=sh&&fresh&&fitFor(sh.id);if(F){const q=F.map(sm||fresh);p.x=Math.round(q.x);p.y=Math.round(q.y);p.src="auto"}
+  S.pins.push(p);save();render();flash("Moment "+n,clock(t)+(R?" - Rec "+R.n+" at "+dur(t-R.start):""),"")}
 let tp=null;
-document.addEventListener("pointerdown",e=>{if(S.mode!=="walk")return;tp={x:e.clientX,y:e.clientY,t:Date.now(),skip:!!e.target.closest("button,input,label,a,select,textarea,.zoom,header")}},true);
-document.addEventListener("pointerup",e=>{if(S.mode!=="walk"||!tp)return;const ok=!tp.skip&&Math.hypot(e.clientX-tp.x,e.clientY-tp.y)<15&&Date.now()-tp.t<800;tp=null;if(ok)logMoment()},true);
+document.addEventListener("pointerdown",e=>{if(S.mode!=="walk")return;if(!lock)wake(true);tp={x:e.clientX,y:e.clientY,t:Date.now(),skip:!!e.target.closest("button,input,label,a,select,textarea,summary,details,.zoom,header,.setup")}},true);
+document.addEventListener("pointerup",e=>{if(S.mode!=="walk"||!tp)return;const ok=!tp.skip&&Math.hypot(e.clientX-tp.x,e.clientY-tp.y)<15&&Date.now()-tp.t<800;tp=null;if(!ok)return;
+  if(pinPending){const r=vp.getBoundingClientRect();if(e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom){const q=toPlan(e.clientX,e.clientY),sh=sheet();if(sh&&q.x>=0&&q.y>=0&&q.x<=sh.w&&q.y<=sh.h)setAnchor(q)}return}
+  logMoment()},true);
 document.addEventListener("pointercancel",()=>{tp=null},true);
 
-/* moments to place */
+/* list and moments to place */
 function render(){const L=S.pins.slice().reverse();$("cnt").textContent=S.pins.length?"("+S.pins.length+")":"";
-  $("list").innerHTML=L.length?L.map(p=>`<tr><td class="num">${p.n}</td><td class="t">${clock(p.t)}<br><span class="small">${dur(p.el)} since start</span></td><td class="small">${p.x==null?"Not placed":(p.src==="hand"?"By hand":"By location")+(SHEETS.length>1?"<br>"+esc(label(p.sheet)):"")}</td><td><input data-note="${p.n}" value="${esc(p.note||"")}" placeholder="Note" maxlength="200"></td><td><button data-del="${p.n}">Delete</button></td></tr>`).join(""):`<tr><td colspan="5" class="small">No moments yet. Press Start walk, then tap anywhere for each photo.</td></tr>`;
+  $("list").innerHTML=L.length?L.map(p=>`<tr><td class="num">${p.n}</td><td class="t">${clock(p.t)}<br><span class="small">${p.rec?"Rec "+p.rec+" at "+dur(p.recAt):dur(p.el)+" since start"}</span></td><td class="small">${p.x==null?"Not placed":(p.src==="hand"?"By hand":"By location")+(SHEETS.length>1?"<br>"+esc(label(p.sheet)):"")}</td><td><input data-note="${p.n}" value="${esc(p.note||"")}" placeholder="Note" maxlength="200"></td><td><button data-del="${p.n}">Delete</button></td></tr>`).join(""):`<tr><td colspan="5" class="small">No moments yet. Press Start walk, then tap anywhere for each photo.</td></tr>`;
   const U=S.pins.filter(p=>p.x==null);$("todo").hidden=!U.length;$("todoN").textContent="("+U.length+")";
-  $("todoHelp").textContent=S.mode==="walk"?"Press Pause to place these. Place 2 by hand (taken 60+ feet apart) and location places the rest.":sel!=null?"Now tap where moment "+sel+" was on the plan.":"Tap a number, then tap where it was on the plan. You can also drag any placed number to fix it.";
+  $("todoHelp").textContent=S.mode==="walk"?"These were tapped before the Start Pin or with no location. Place them after the walk.":sel!=null?"Now tap where moment "+sel+" was on the plan.":"Tap a number, then tap where it was on the plan. You can also drag any number on the plan to fix it.";
   $("chips").innerHTML=U.map(p=>`<button data-sel="${p.n}" class="${sel===p.n?"go":""}">${p.n} - ${clock(p.t)}</button>`).join("");
-  const F=fitFor(S.sheet),auto=F&&F.map?U.filter(p=>p.lat!=null&&p.sheet===S.sheet):[];
-  $("autoBtn").hidden=!auto.length||S.mode==="walk";$("autoBtn").textContent="Place "+auto.length+" by location";draw()}
+  const F=fitFor(S.sheet),auto=F?U.filter(p=>p.lat!=null&&p.sheet===S.sheet):[];
+  $("autoBtn").hidden=!auto.length||S.mode==="walk";$("autoBtn").textContent="Place "+auto.length+" by location";renderRecs();draw()}
 $("chips").addEventListener("click",e=>{const b=e.target.closest("button[data-sel]");if(!b||S.mode==="walk")return;sel=+b.dataset.sel;const p=S.pins.find(x=>x.n===sel);if(p&&p.sheet&&p.sheet!==S.sheet){S.sheet=p.sheet;loadSheet()}render();vp.scrollIntoView({block:"center",behavior:"smooth"})});
-$("autoBtn").onclick=()=>{const F=fitFor(S.sheet);if(!F||!F.map)return;S.pins.filter(p=>p.x==null&&p.lat!=null&&p.sheet===S.sheet).forEach(p=>{const q=F.map(p);p.x=Math.round(q.x);p.y=Math.round(q.y);p.src="auto"});save();render();msg("Placed by location. Drag any that look off.","good")};
+$("autoBtn").onclick=()=>{const F=fitFor(S.sheet);if(!F)return;S.pins.filter(p=>p.x==null&&p.lat!=null&&p.sheet===S.sheet).forEach(p=>{const q=F.map(p);p.x=Math.round(q.x);p.y=Math.round(q.y);p.src="auto"});save();render();msg("Placed by location. Drag any that look off.","good")};
 $("list").addEventListener("click",e=>{const b=e.target.closest("button[data-del]");if(!b)return;S.pins=S.pins.filter(p=>p.n!==+b.dataset.del);save();render()});
 $("list").addEventListener("input",e=>{const i=e.target.closest("input[data-note]");if(!i)return;const p=S.pins.find(x=>x.n===+i.dataset.note);if(p){p.note=i.value;save()}});
 
-function tick(){const t=Date.now();$("now").textContent=clock(t);$("el").textContent=S.start&&S.mode!=="idle"?dur(t-S.start)+" since start":""}
+function tick(){$("now").textContent=clock(Date.now());recTick()}
 setInterval(tick,500);tick();
 $("job").value=S.job||"";$("job").addEventListener("input",()=>{S.job=$("job").value;save()});
+$("limSel").value=String(S.limit);$("limSel").onchange=()=>{S.limit=+$("limSel").value;const L=liveRec();if(L&&Date.now()-L.start<S.limit*60000)L.spoke=false;save();renderRecs()};
+$("otterChk").checked=!!S.otter;$("otterChk").onchange=()=>{S.otter=$("otterChk").checked;save()};
+$("testVoice").onclick=()=>speak("Otter limit");
 
-/* sheets on the phone */
+/* sheets kept on the phone */
 let DB=null;const dbOpen=()=>new Promise(res=>{try{const r=indexedDB.open("sitewalk",1);r.onupgradeneeded=()=>r.result.createObjectStore("sheets");r.onsuccess=()=>{DB=r.result;res(DB)};r.onerror=()=>res(null)}catch(e){res(null)}});
 const dbDo=(m,...a)=>new Promise(res=>{if(!DB)return res(null);try{const q=DB.transaction("sheets",m==="get"?"readonly":"readwrite").objectStore("sheets")[m](...a);q.onsuccess=()=>res(q.result);q.onerror=()=>res(null)}catch(e){res(null)}});
-function addSheet(blob,lab,w,h){const id="s"+Date.now()+Math.floor(Math.random()*1000);SHEETS.push({id,label:lab,src:URL.createObjectURL(blob),w,h});S.sheets.push({id,label:lab,w,h});dbDo("put",blob,id);S.sheet=id;save()}
+function addSheet(blob,lab,w,h,dpi){const id="s"+Date.now()+Math.floor(Math.random()*1000);SHEETS.push({id,label:lab,src:URL.createObjectURL(blob),w,h});S.sheets.push({id,label:lab,w,h,dpi:dpi||null,inPerFt:null,north:null,widthIn:36});dbDo("put",blob,id);S.sheet=id;save()}
 const imgSize=src=>new Promise((res,rej)=>{const i=new Image();i.onload=()=>res([i.naturalWidth,i.naturalHeight]);i.onerror=rej;i.src=src});
 let pdfLib=null;const loadPdfLib=()=>pdfLib?Promise.resolve(pdfLib):new Promise((res,rej)=>{const s=document.createElement("script");s.src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js";s.onload=()=>{pdfLib=window.pdfjsLib;pdfLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";res(pdfLib)};s.onerror=rej;document.head.appendChild(s)});
 $("file").addEventListener("change",async e=>{const files=[...e.target.files];e.target.value="";let ok=0;
@@ -235,21 +339,22 @@ $("file").addEventListener("change",async e=>{const files=[...e.target.files];e.
     try{if(/pdf$/i.test(f.type)||/\.pdf$/i.test(f.name)){msg("Opening "+base+"...");const lib=await loadPdfLib();const pdf=await lib.getDocument({data:await f.arrayBuffer()}).promise;const n=Math.min(pdf.numPages,20);
         for(let i=1;i<=n;i++){msg("Reading "+base+" page "+i+" of "+n+"...");const pg=await pdf.getPage(i),v1=pg.getViewport({scale:1}),sc=Math.min(4096/Math.max(v1.width,v1.height),150/72),vw=pg.getViewport({scale:sc});
           const cv=document.createElement("canvas");cv.width=Math.floor(vw.width);cv.height=Math.floor(vw.height);const cx=cv.getContext("2d");cx.fillStyle="#fff";cx.fillRect(0,0,cv.width,cv.height);await pg.render({canvasContext:cx,viewport:vw}).promise;
-          const b=await new Promise(r=>cv.toBlob(r,"image/png"));addSheet(b,n>1?base+" p"+i:base,cv.width,cv.height);ok++}}
-      else{const src=URL.createObjectURL(f);const [w,h]=await imgSize(src);URL.revokeObjectURL(src);addSheet(f,base,w,h);ok++}}
+          const b=await new Promise(r=>cv.toBlob(r,"image/png"));addSheet(b,n>1?base+" p"+i:base,cv.width,cv.height,72*sc);ok++}}
+      else{const src=URL.createObjectURL(f);const [w,h]=await imgSize(src);URL.revokeObjectURL(src);addSheet(f,base,w,h,null);ok++}}
     catch(err){msg("Couldn't open "+f.name+". Try a PDF or a picture file.","warn")}}
-  loadSheet();render();if(ok)msg("Plan loaded. Tap Rename sheet to call it Third floor, etc. Then press Start walk.","good")});
+  loadSheet();render();if(ok)msg("Plan loaded. Fill in the orange box (scale and north arrow), then tap Rename sheet to call it Third floor, etc.","good")});
 $("ren").onclick=()=>{const sh=sheet();if(!sh)return;let v=null;try{v=prompt("Sheet name (example: Second floor)",sh.label)}catch(e){}if(v&&v.trim()){sh.label=v.trim().slice(0,40);const m=S.sheets.find(s=>s.id===sh.id);if(m)m.label=sh.label;save();loadSheet();render()}};
 $("delS").onclick=()=>{const sh=sheet();if(!sh||BUILTIN.some(b=>b.id===sh.id))return;const b=$("delS");if(!b.dataset.ok){b.dataset.ok=1;b.textContent="Tap again to remove "+sh.label;setTimeout(()=>{delete b.dataset.ok;b.textContent="Remove sheet"},4000);return}
-  delete b.dataset.ok;b.textContent="Remove sheet";SHEETS=SHEETS.filter(s=>s.id!==sh.id);S.sheets=S.sheets.filter(s=>s.id!==sh.id);S.pins=S.pins.filter(p=>p.sheet!==sh.id);dbDo("delete",sh.id);S.sheet=SHEETS[0]?SHEETS[0].id:null;save();loadSheet();render()};
-$("newWalk").onclick=()=>{const b=$("newWalk");if(!b.dataset.ok){b.dataset.ok=1;b.textContent="Tap again: clear all moments (save first)";setTimeout(()=>{delete b.dataset.ok;b.textContent="New walk (clear moments)"},4000);return}
-  delete b.dataset.ok;b.textContent="New walk (clear moments)";S.pins=[];S.start=null;sel=null;setMode("idle");render()};
+  delete b.dataset.ok;b.textContent="Remove sheet";SHEETS=SHEETS.filter(s=>s.id!==sh.id);S.sheets=S.sheets.filter(s=>s.id!==sh.id);S.pins=S.pins.filter(p=>p.sheet!==sh.id);S.trail=S.trail.filter(t=>t.sheet!==sh.id);delete S.anchor[sh.id];dbDo("delete",sh.id);S.sheet=SHEETS[0]?SHEETS[0].id:null;save();loadSheet();render()};
+$("newWalk").onclick=()=>{const b=$("newWalk");if(!b.dataset.ok){b.dataset.ok=1;b.textContent="Tap again: clear moments, trail, recordings (save first)";setTimeout(()=>{delete b.dataset.ok;b.textContent="New walk (clear all)"},4000);return}
+  delete b.dataset.ok;b.textContent="New walk (clear all)";S.pins=[];S.trail=[];S.recs=[];S.anchor={};S.start=null;sel=null;setMode("idle");render()};
 
 /* exports */
 const jobName=()=>(S.job||"Site walk").replace(/[^\w .-]/g,"");
 const stamp=()=>{const d=new Date();return pad(d.getMonth()+1)+pad(d.getDate())+String(d.getFullYear()).slice(2)+" "+pad(d.getHours())+pad(d.getMinutes())};
-function csv(){const rows=[["Moment","Date","Clock time","Since walk start","Sheet","Spot","Note","Latitude","Longitude","Location accuracy feet","Plan x","Plan y"]];
-  S.pins.forEach(p=>rows.push([p.n,new Date(p.t).toLocaleDateString(),clock(p.t),dur(p.el),label(p.sheet),p.x==null?"not placed":p.src==="hand"?"by hand":"by location",p.note||"",p.lat??"",p.lon??"",p.acc!=null?Math.round(p.acc*3.28):"",p.x??"",p.y??""]));
+function csv(){const rows=[["Moment","Date","Clock time","Otter recording","Time into recording","Sheet","Spot","Note","Latitude","Longitude","Location accuracy feet","Plan x","Plan y"]];
+  S.pins.forEach(p=>rows.push([p.n,new Date(p.t).toLocaleDateString(),clock(p.t),p.rec?"Recording "+p.rec:"",p.rec?dur(p.recAt):"",label(p.sheet),p.x==null?"not placed":p.src==="hand"?"by hand":"by location",p.note||"",p.lat??"",p.lon??"",p.acc!=null?Math.round(p.acc*3.28):"",p.x??"",p.y??""]));
+  rows.push([]);rows.push(["Otter recording","Start","End","Length"]);S.recs.forEach(r=>rows.push(["Recording "+r.n,clock(r.start),r.end?clock(r.end):"still running",r.end?dur(r.end-r.start):""]));
   return rows.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(",")).join("\r\n")}
 let dl=null;try{window.claude&&window.claude.use&&window.claude.use("downloads").then(d=>{dl=d}).catch(()=>{})}catch(e){}
 async function give(name,blob){try{if(dl){await dl.save({filename:name,data:blob});return}}catch(e){}
@@ -257,16 +362,18 @@ async function give(name,blob){try{if(dl){await dl.save({filename:name,data:blob
 $("saveCsv").onclick=()=>give(jobName()+" photo moments---"+stamp()+".csv",new Blob([csv()],{type:"text/csv"}));
 $("copyBtn").onclick=async()=>{try{await navigator.clipboard.writeText(csv().replace(/","/g,"\t").replace(/"/g,""));msg("Moment list copied. Paste into Excel or an email.","good")}catch(e){msg("Copy was blocked here.","warn")}};
 $("savePlan").onclick=()=>{const sh=sheet();if(!sh)return;const cv=document.createElement("canvas");cv.width=sh.w;cv.height=sh.h;const x=cv.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,sh.w,sh.h);x.drawImage(img,0,0,sh.w,sh.h);
-  const R=Math.max(18,Math.round(sh.w/110));S.pins.filter(p=>p.sheet===sh.id&&p.x!=null).forEach(p=>{x.fillStyle="#e8590c";x.strokeStyle="#fff";x.lineWidth=R/6;x.beginPath();x.arc(p.x,p.y,R,0,7);x.fill();x.stroke();
+  const R=Math.max(18,Math.round(sh.w/110)),F=fitFor(sh.id);
+  if(F){const T=S.trail.filter(t=>t.sheet===sh.id).map(t=>F.map(t));x.fillStyle="rgba(28,126,214,.4)";for(let i=1;i<T.length;i++){const a=T[i-1],b=T[i],g=Math.atan2(b.y-a.y,b.x-a.x),L=R*0.7;
+    x.beginPath();x.moveTo(b.x+L*Math.cos(g),b.y+L*Math.sin(g));x.lineTo(b.x+L*Math.cos(g+2.5),b.y+L*Math.sin(g+2.5));x.lineTo(b.x+L*Math.cos(g-2.5),b.y+L*Math.sin(g-2.5));x.fill()}}
+  S.pins.filter(p=>p.sheet===sh.id&&p.x!=null).forEach(p=>{x.fillStyle="#e8590c";x.strokeStyle="#fff";x.lineWidth=R/6;x.beginPath();x.arc(p.x,p.y,R,0,7);x.fill();x.stroke();
     x.fillStyle="#fff";x.font=`800 ${Math.round(R*1.05)}px Archivo,sans-serif`;x.textAlign="center";x.textBaseline="middle";x.fillText(p.n,p.x,p.y+1);x.fillStyle="#12324a";x.font=`600 ${Math.round(R*0.75)}px Archivo,sans-serif`;x.fillText(clock(p.t),p.x,p.y+R*1.6)});
   cv.toBlob(b=>b&&give(jobName()+" "+sh.label+" marked plan---"+stamp()+".png",b),"image/png")};
 
 window.addEventListener("resize",fit);img.onload=fit;
-setMode(S.mode==="walk"?"pause":S.mode);
 (async()=>{await dbOpen();for(const m of S.sheets){if(SHEETS.some(s=>s.id===m.id))continue;const b=await dbDo("get",m.id);if(b)SHEETS.push({id:m.id,label:m.label,w:m.w,h:m.h,src:URL.createObjectURL(b)})}
-  S.sheets=S.sheets.filter(m=>SHEETS.some(s=>s.id===m.id));loadSheet();render()})();
-loadSheet();render();
-if(S.mode==="pause"&&S.pins.length)msg("Walk paused (the app was closed). Press Resume walk to keep going.","warn");
+  S.sheets=S.sheets.filter(m=>SHEETS.some(s=>s.id===m.id)||BUILTIN.some(b=>b.id===m.id));loadSheet();render()})();
+loadSheet();setMode(S.mode);render();
+if(S.mode==="walk")msg("Walk still going (the app was reopened). Tap anywhere for each photo.","good");
 }
 </script>
 </body>
