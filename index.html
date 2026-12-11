@@ -148,11 +148,11 @@ details{margin:0 12px 10px}summary{min-height:44px;display:flex;align-items:cent
 <h2 style="font-size:17px;margin:6px 12px 8px">Photo moments <span class="small" id="cnt"></span></h2>
 <table><thead><tr><th>Moment</th><th>Time</th><th>Spot</th><th>Note</th><th></th></tr></thead><tbody id="list"></tbody></table>
 <details class="panel"><summary>Settings</summary>
-  <div style="margin:6px 0">Otter limit per recording: <select id="limSel"><option>30</option><option selected>60</option><option>90</option><option>240</option></select> minutes. A voice says "Otter limit" when it's reached.</div>
+  <div style="margin:6px 0">Otter limit per recording: <select id="limSel"><option>30</option><option selected>60</option><option>90</option><option>240</option></select> minutes. A loud beep repeats when it's reached, until you press Start new recording.</div>
   <label style="display:flex;gap:8px;align-items:center;min-height:44px"><input type="checkbox" id="otterChk" style="width:22px;height:22px"> Start and stop Otter from this app (needs the 3 Otter shortcuts on this iPhone)</label>
-  <button id="testVoice">Test the voice</button>
+  <button id="testVoice">Test the beep</button>
 </details>
-<p class="small" style="margin:0 12px 30px">Everything saves on this phone by itself after every tap. Keep this screen open while walking: if the phone locks or you switch apps, location pauses until you come back. Times come from this phone's clock: match them to your Insta360 photo times and the Otter recordings. Plans and moments stay on this phone only.</p>
+<p class="small" style="margin:0 12px 30px">Everything saves on this phone by itself after every tap. The walk keeps going if you switch apps or the phone locks; the iPhone only lets this page track location and beep while it is on screen, so the trail has a gap for the time you were away. Times come from this phone's clock: match them to your Insta360 photo times and the Otter recordings. Plans and moments stay on this phone only.</p>
 
 <script>
 {
@@ -268,31 +268,35 @@ function startGeo(){if(watch!=null||!("geolocation" in navigator))return;
   try{watch=navigator.geolocation.watchPosition(onPos,err=>{if(err.code===1)msg("Location was not allowed. Moments still log with their times. To allow it: iPhone Settings, Safari, Location.","warn")},{enableHighAccuracy:true,maximumAge:2000,timeout:20000})}catch(e){}}
 function stopGeo(){try{if(watch!=null)navigator.geolocation.clearWatch(watch)}catch(e){}watch=null}
 async function wake(on){try{if(on&&navigator.wakeLock){if(!lock)lock=await navigator.wakeLock.request("screen");lock.onrelease=()=>{lock=null}}else if(lock){await lock.release();lock=null}}catch(e){}}
-document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&S.mode==="walk")wake(true)});
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&S.mode==="walk"){wake(true);startGeo();if(AC)AC.resume();recTick()}});
 
 /* Otter recordings */
 const liveRec=()=>{const r=S.recs[S.recs.length-1];return r&&!r.end?r:null};
 function otter(name){if(!S.otter)return;try{const a=document.createElement("a");a.href="shortcuts://run-shortcut?name="+encodeURIComponent(name);document.body.appendChild(a);a.click();a.remove()}catch(e){}}
 function recStart(){S.recs.push({n:S.recs.length+1,start:Date.now(),end:null,spoke:false})}
-function recEnd(){const r=liveRec();if(r)r.end=Date.now()}
-function speak(t,vol){try{const u=new SpeechSynthesisUtterance(t);u.volume=vol==null?1:vol;u.rate=0.95;speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){}}
+function recEnd(){stopAlarm();const r=liveRec();if(r)r.end=Date.now()}
+let AC=null,alarm=null;
+function unlockSound(){try{if(!AC)AC=new (window.AudioContext||window.webkitAudioContext)();if(AC.state==="suspended")AC.resume();const o=AC.createOscillator(),g=AC.createGain();g.gain.value=0.0001;o.connect(g);g.connect(AC.destination);o.start();o.stop(AC.currentTime+0.05)}catch(e){}}
+function beep(){try{if(!AC)return;if(AC.state==="suspended")AC.resume();const now=AC.currentTime;[0,0.25,0.5].forEach(d=>{const o=AC.createOscillator(),g=AC.createGain();o.type="square";o.frequency.value=1800;g.gain.setValueAtTime(0.0001,now+d);g.gain.exponentialRampToValueAtTime(1,now+d+0.01);g.gain.setValueAtTime(1,now+d+0.17);g.gain.exponentialRampToValueAtTime(0.0001,now+d+0.2);o.connect(g);g.connect(AC.destination);o.start(now+d);o.stop(now+d+0.21)})}catch(e){}}
+function startAlarm(){if(alarm)return;beep();flash("Otter limit","Press Start new recording","red");alarm=setInterval(()=>{beep();flash("Otter limit","Press Start new recording","red")},1500)}
+function stopAlarm(){if(alarm){clearInterval(alarm);alarm=null}}
 function renderRecs(){const R=S.recs;$("recs").hidden=!R.length;$("limTxt").textContent=S.limit;const lim=S.limit*60000,now=Date.now();
   $("recList").innerHTML=R.map(r=>r.end?`<div class="rec"><span class="sq"></span><span>Recording ${r.n} <span style="color:#b8c9d8">${clock(r.start)} - ${clock(r.end)}</span></span><span class="len">${dur(r.end-r.start)}</span></div>`
     :`<div class="rec live"><span class="sq"></span><span>Recording ${r.n} - live <span style="color:#b8c9d8">from ${clock(r.start)}</span></span><span class="len" id="liveLen">${dur(now-r.start)}</span></div>`).join("");
   const L=liveRec();$("newRec").hidden=!L;const b=$("bar").firstElementChild;if(L){const e=now-L.start;b.style.width=Math.min(100,e/lim*100)+"%";b.style.background=e>=lim-60000?"#fa5252":e>=lim-300000?"#f59f00":"#2b8a3e"}else b.style.width="0"}
-$("newRec").onclick=()=>{recEnd();recStart();save();renderRecs();otter("Restart Otter");flash("Recording "+S.recs.length+" started",clock(Date.now()),"")};
+$("newRec").onclick=()=>{stopAlarm();unlockSound();recEnd();recStart();save();renderRecs();otter("Restart Otter");flash("Recording "+S.recs.length+" started",clock(Date.now()),"")};
 function recTick(){const L=liveRec();if(!L)return;const e=Date.now()-L.start,el=$("liveLen");if(el)el.textContent=dur(e);const lim=S.limit*60000,b=$("bar").firstElementChild;
   b.style.width=Math.min(100,e/lim*100)+"%";b.style.background=e>=lim-60000?"#fa5252":e>=lim-300000?"#f59f00":"#2b8a3e";
-  if(e>=lim&&!L.spoke){L.spoke=true;save();speak("Otter limit");flash("Otter limit","Press Start new recording","red")}}
+  if(e>=lim){if(!L.spoke){L.spoke=true;save()}startAlarm()}}
 
 /* walk modes */
 function setMode(m){S.mode=m;save();vp.classList.toggle("walking",m==="walk");document.body.classList.toggle("walking",m==="walk");if(m!=="walk")endPin();
   $("startBtn").hidden=m!=="idle";$("pauseBtn").hidden=m!=="walk";$("resumeBtn").hidden=m!=="pause";$("pinBtn").hidden=m!=="walk";$("undoBtn").hidden=m!=="walk";$("endBtn").hidden=m==="idle";
   const st=$("state");st.textContent=m==="walk"?"Walking":m==="pause"?"Paused":"Not walking";st.className=m==="walk"?"walk":m==="pause"?"pause":"";
   if(m==="walk"){startGeo();wake(true)}else{stopGeo();wake(false)}renderRecs();draw()}
-$("startBtn").onclick=()=>{if(!sheet()){msg("Load the plan sheet first.","warn");return}speak(" ",0);S.start=Date.now();recStart();setMode("walk");sel=null;render();askPin();otter("Start Otter")};
+$("startBtn").onclick=()=>{if(!sheet()){msg("Load the plan sheet first.","warn");return}unlockSound();S.start=Date.now();recStart();setMode("walk");sel=null;render();askPin();otter("Start Otter")};
 $("pauseBtn").onclick=()=>{recEnd();setMode("pause");render();msg("Paused: tracking stopped, Otter stopped. Press Resume walk to go on (starts a new recording).");otter("Stop Otter")};
-$("resumeBtn").onclick=()=>{speak(" ",0);recStart();setMode("walk");sel=null;render();msg("Walking again. Tap anywhere for each photo.","good");otter("Start Otter")};
+$("resumeBtn").onclick=()=>{unlockSound();recStart();setMode("walk");sel=null;render();msg("Walking again. Tap anywhere for each photo.","good");otter("Start Otter")};
 $("endBtn").onclick=()=>{const b=$("endBtn");if(!b.dataset.ok){b.dataset.ok=1;b.textContent="Tap again to end";setTimeout(()=>{delete b.dataset.ok;b.textContent="End walk"},4000);return}
   delete b.dataset.ok;b.textContent="End walk";recEnd();setMode("idle");render();msg("Walk ended. Save the marked-up plan and the moment list.");otter("Stop Otter")};
 $("undoBtn").onclick=()=>{const p=S.pins[S.pins.length-1];if(!p)return;S.pins.pop();save();render();flash("Removed moment "+p.n,"","")};
@@ -302,7 +306,7 @@ function logMoment(){const t=Date.now(),sh=sheet(),n=S.pins.reduce((m,p)=>Math.m
   const F=sh&&fresh&&fitFor(sh.id);if(F){const q=F.map(sm||fresh);p.x=Math.round(q.x);p.y=Math.round(q.y);p.src="auto"}
   S.pins.push(p);save();render();flash("Moment "+n,clock(t)+(R?" - Rec "+R.n+" at "+dur(t-R.start):""),"")}
 let tp=null;
-document.addEventListener("pointerdown",e=>{if(S.mode!=="walk")return;if(!lock)wake(true);tp={x:e.clientX,y:e.clientY,t:Date.now(),skip:!!e.target.closest("button,input,label,a,select,textarea,summary,details,.zoom,header,.setup")}},true);
+document.addEventListener("pointerdown",e=>{if(S.mode!=="walk")return;if(!lock)wake(true);if(AC&&AC.state!=="running")AC.resume();tp={x:e.clientX,y:e.clientY,t:Date.now(),skip:!!e.target.closest("button,input,label,a,select,textarea,summary,details,.zoom,header,.setup")}},true);
 document.addEventListener("pointerup",e=>{if(S.mode!=="walk"||!tp)return;const ok=!tp.skip&&Math.hypot(e.clientX-tp.x,e.clientY-tp.y)<15&&Date.now()-tp.t<800;tp=null;if(!ok)return;
   if(pinPending){const r=vp.getBoundingClientRect();if(e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom){const q=toPlan(e.clientX,e.clientY),sh=sheet();if(sh&&q.x>=0&&q.y>=0&&q.x<=sh.w&&q.y<=sh.h)setAnchor(q)}return}
   logMoment()},true);
@@ -326,7 +330,7 @@ setInterval(tick,500);tick();
 $("job").value=S.job||"";$("job").addEventListener("input",()=>{S.job=$("job").value;save()});
 $("limSel").value=String(S.limit);$("limSel").onchange=()=>{S.limit=+$("limSel").value;const L=liveRec();if(L&&Date.now()-L.start<S.limit*60000)L.spoke=false;save();renderRecs()};
 $("otterChk").checked=!!S.otter;$("otterChk").onchange=()=>{S.otter=$("otterChk").checked;save()};
-$("testVoice").onclick=()=>speak("Otter limit");
+$("testVoice").onclick=()=>{unlockSound();setTimeout(beep,60)};
 
 /* sheets kept on the phone */
 let DB=null;const dbOpen=()=>new Promise(res=>{try{const r=indexedDB.open("sitewalk",1);r.onupgradeneeded=()=>r.result.createObjectStore("sheets");r.onsuccess=()=>{DB=r.result;res(DB)};r.onerror=()=>res(null)}catch(e){res(null)}});
